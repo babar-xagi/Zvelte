@@ -1,6 +1,6 @@
 # 🪟 Windows Setup and User Guide for Zvelte
 
-> Complete step-by-step instructions for installing, building, and using **Zvelte** (`v0.0.9`, Rust Core + Python + Svelte Reactivity + Tailwind CSS + UnoCSS) on **Windows 10 / 11** using PowerShell or Windows Terminal.
+> Complete step-by-step instructions for installing, building, and using **Zvelte** (`v0.1.0`, Rust Core + Python + Multi-File Svelte Components + Tailwind CSS + UnoCSS) on **Windows 10 / 11** using PowerShell or Windows Terminal.
 
 ---
 

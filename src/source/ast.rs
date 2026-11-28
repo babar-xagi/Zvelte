@@ -71,6 +71,20 @@ pub struct StateVar {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ComponentImport {
+    pub name: String,
+    pub path: String,
+    pub line: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PropDecl {
+    pub name: String,
+    pub default_value: Option<String>,
+    pub line: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DerivedVar {
     pub name: String,
     pub expression: String,
@@ -105,6 +119,7 @@ pub enum NodeType {
     DynamicText,
     IfBlock,
     EachBlock,
+    Slot,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -151,6 +166,8 @@ impl Default for Node {
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Component {
     pub scripts: Vec<ScriptBlock>,
+    pub imports: Vec<ComponentImport>,
+    pub props: Vec<PropDecl>,
     pub states: Vec<StateVar>,
     pub derived: Vec<DerivedVar>,
     pub root_nodes: Vec<Node>,

@@ -2,6 +2,7 @@ pub mod native_compiler;
 pub mod js_codegen;
 pub mod tailwind;
 pub mod unocss;
+pub mod components;
 pub mod codegen;
 
 pub use codegen::{build_project, generate_python_worker, BuildResult};

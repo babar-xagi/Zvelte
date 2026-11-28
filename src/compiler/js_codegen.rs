@@ -1,10 +1,14 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
+use crate::compiler::components::{scope_component_css, compute_scope_attr, ResolvedComponentGraph, SourceMapBuilder};
+use crate::compiler::unocss::UnifiedCssOutput;
+use crate::config::types::UnoCssConfig;
 use crate::source::ast::*;
 
 #[derive(Debug, Clone)]
 pub struct CodegenOutput {
     pub html: String,
     pub js: String,
+    pub source_map: Option<String>,
 }
 
 pub struct JsCodegen<'a> {
@@ -14,6 +18,13 @@ pub struct JsCodegen<'a> {
     _in_dynamic_block: bool,
     expand_variant_groups: bool,
     local_vars: Vec<String>,
+    scope_attr: Option<String>,
+    component_map: HashMap<String, usize>,
+    has_slots_context: bool,
+    extra_rpc_python: Vec<String>,
+    extra_rpc_rust: Vec<String>,
+    src_idx: usize,
+    line_mappings: Vec<Option<(usize, usize)>>,
 }
 
 impl<'a> JsCodegen<'a> {
@@ -25,6 +36,13 @@ impl<'a> JsCodegen<'a> {
             _in_dynamic_block: false,
             expand_variant_groups: true,
             local_vars: Vec::new(),
+            scope_attr: None,
+            component_map: HashMap::new(),
+            has_slots_context: false,
+            extra_rpc_python: Vec::new(),
+            extra_rpc_rust: Vec::new(),
+            src_idx: 0,
+            line_mappings: Vec::new(),
         }
     }
 
@@ -33,7 +51,20 @@ impl<'a> JsCodegen<'a> {
             return false;
         }
         self.component.states.iter().any(|s| s.name == ident)
+            || self.component.props.iter().any(|p| p.name == ident)
             || self.component.derived.iter().any(|d| d.name == ident)
+    }
+
+    fn push_js(&mut self, sb: &mut String, s: &str, src_line: Option<usize>) {
+        if s.is_empty() {
+            return;
+        }
+        let line_count = s.matches('\n').count();
+        sb.push_str(s);
+        let mapping = src_line.map(|l| (self.src_idx, l.saturating_sub(1)));
+        for _ in 0..line_count {
+            self.line_mappings.push(mapping);
+        }
     }
 
     fn next_var(&mut self, prefix: &str) -> String {
@@ -418,8 +449,25 @@ impl<'a> JsCodegen<'a> {
         for raw_line in code.lines() {
             let trimmed = raw_line.trim();
             if brace_depth == 0 {
-                if trimmed.starts_with("$:") {
+                if trimmed.starts_with("$:") || trimmed.contains("$props()") {
                     continue;
+                }
+                if trimmed.starts_with("import ") && trimmed.contains(" from ") && trimmed.contains(".zvelte") {
+                    continue;
+                }
+                if let Some(after_exp) = trimmed.strip_prefix("export let ") {
+                    let prop_name = after_exp
+                        .trim_end_matches(';')
+                        .split('=')
+                        .next()
+                        .unwrap_or("")
+                        .split(':')
+                        .next()
+                        .unwrap_or("")
+                        .trim();
+                    if self.component.props.iter().any(|p| p.name == prop_name) {
+                        continue;
+                    }
                 }
                 // Skip top-level hoisted state variable declarations (`let count = 0;`)
                 let stripped_decl = trimmed
@@ -553,6 +601,7 @@ impl<'a> JsCodegen<'a> {
         CodegenOutput {
             html: Self::minify_html_and_css(&out.html),
             js: Self::minify_js(&out.js),
+            source_map: out.source_map,
         }
     }
 
@@ -568,7 +617,9 @@ impl<'a> JsCodegen<'a> {
         let mut lines = Vec::new();
         for raw_line in js.lines() {
             let trimmed = raw_line.trim();
-            if trimmed.is_empty() || trimmed.starts_with("//") {
+            if trimmed.is_empty()
+                || (trimmed.starts_with("//") && !trimmed.starts_with("//# sourceMappingURL="))
+            {
                 continue;
             }
             lines.push(trimmed);
@@ -670,38 +721,60 @@ impl<'a> JsCodegen<'a> {
     }
 
     pub fn generate_js(&mut self) -> String {
+        self.line_mappings.clear();
         let mut sb = String::new();
 
-        sb.push_str(
+        self.push_js(
+            &mut sb,
             r#"(function() {
   "use strict";
 
   // Zvelte Reactive Runtime (Fine-Grained DOM Updates)
+  const __slots = null;
+  const __cleanups = [];
+  function __on_scope_cleanup(fn) {
+    __cleanups.push({ fn: fn, scope: __curr_scope });
+  }
   const state = {
 "#,
+            None,
         );
 
         // Emit state initializers + `$:` derived slots
         for state in &self.component.states {
-            sb.push_str(&format!("    {}: {},\n", state.name, state.initial_value));
+            self.push_js(
+                &mut sb,
+                &format!("    {}: {},\n", state.name, state.initial_value),
+                Some(state.line),
+            );
+        }
+        for prop in &self.component.props {
+            if !self.component.states.iter().any(|s| s.name == prop.name) {
+                let def = prop.default_value.as_deref().unwrap_or("undefined");
+                self.push_js(
+                    &mut sb,
+                    &format!("    {}: {},\n", prop.name, def),
+                    Some(prop.line),
+                );
+            }
         }
         for der in &self.component.derived {
             if !self.component.states.iter().any(|s| s.name == der.name) {
-                sb.push_str(&format!("    {}: null,\n", der.name));
+                self.push_js(&mut sb, &format!("    {}: null,\n", der.name), Some(der.line));
             }
         }
 
-        sb.push_str(
-            r#"  };
-
-  function __recompute_derived() {
-"#,
-        );
+        self.push_js(&mut sb, "  };\n\n  function __recompute_derived() {\n", None);
         for der in &self.component.derived {
             let formatted = self.format_expr(&der.expression);
-            sb.push_str(&format!("    state.{} = {};\n", der.name, formatted));
+            self.push_js(
+                &mut sb,
+                &format!("    state.{} = {};\n", der.name, formatted),
+                Some(der.line),
+            );
         }
-        sb.push_str(
+        self.push_js(
+            &mut sb,
             r#"  }
   __recompute_derived();
 
@@ -713,6 +786,12 @@ impl<'a> JsCodegen<'a> {
     subscribers.push({ fn: fn, scope: __curr_scope });
   }
   function __clear_scope(prefix) {
+    for (let i = __cleanups.length - 1; i >= 0; i--) {
+      if (__cleanups[i].scope === prefix || __cleanups[i].scope.startsWith(prefix + "/")) {
+        try { __cleanups[i].fn(); } catch (_) {}
+        __cleanups.splice(i, 1);
+      }
+    }
     subscribers = subscribers.filter(function(s) {
       return s.scope !== prefix && !s.scope.startsWith(prefix + "/");
     });
@@ -732,16 +811,37 @@ impl<'a> JsCodegen<'a> {
   }
 
 "#,
+            None,
         );
 
-        // Check for server/native RPC scripts
-        let has_server_rpc = self.component.scripts.iter().any(|s| {
-            (s.lang == ScriptLang::Python && s.context == ScriptContext::Server)
-                || (s.lang == ScriptLang::Rust && s.context == ScriptContext::Native)
-        });
+        // Check for server/native RPC scripts across root + imported components
+        let mut py_rpc_names: Vec<String> = Vec::new();
+        let mut rs_rpc_names: Vec<String> = Vec::new();
+        for script in &self.component.scripts {
+            if script.lang == ScriptLang::Python && script.context == ScriptContext::Server {
+                py_rpc_names.extend(Self::extract_python_function_names(&script.code));
+            } else if script.lang == ScriptLang::Rust && script.context == ScriptContext::Native {
+                rs_rpc_names.extend(Self::extract_rust_function_names(&script.code));
+            }
+        }
+        for code in &self.extra_rpc_python {
+            for fn_name in Self::extract_python_function_names(code) {
+                if !py_rpc_names.contains(&fn_name) {
+                    py_rpc_names.push(fn_name);
+                }
+            }
+        }
+        for code in &self.extra_rpc_rust {
+            for fn_name in Self::extract_rust_function_names(code) {
+                if !rs_rpc_names.contains(&fn_name) {
+                    rs_rpc_names.push(fn_name);
+                }
+            }
+        }
 
-        if has_server_rpc {
-            sb.push_str(
+        if !py_rpc_names.is_empty() || !rs_rpc_names.is_empty() {
+            self.push_js(
+                &mut sb,
                 r#"  // Zvelte Server & Native RPC Bridge
   async function __zvelte_rpc(method, params) {
     try {
@@ -764,36 +864,23 @@ impl<'a> JsCodegen<'a> {
   window.__zvelte_rpc = __zvelte_rpc;
 
 "#,
+                None,
             );
 
-            for script in &self.component.scripts {
-                if script.lang == ScriptLang::Python && script.context == ScriptContext::Server {
-                    let fn_names = Self::extract_python_function_names(&script.code);
-                    for fn_name in fn_names {
-                        sb.push_str(&format!(
-                            r#"  async function {}(...args) {{
+            for fn_name in py_rpc_names.into_iter().chain(rs_rpc_names.into_iter()) {
+                self.push_js(
+                    &mut sb,
+                    &format!(
+                        r#"  async function {}(...args) {{
     return await __zvelte_rpc("{}", args);
   }}
   window.{} = {};
 
 "#,
-                            fn_name, fn_name, fn_name, fn_name
-                        ));
-                    }
-                } else if script.lang == ScriptLang::Rust && script.context == ScriptContext::Native {
-                    let fn_names = Self::extract_rust_function_names(&script.code);
-                    for fn_name in fn_names {
-                        sb.push_str(&format!(
-                            r#"  async function {}(...args) {{
-    return await __zvelte_rpc("{}", args);
-  }}
-  window.{} = {};
-
-"#,
-                            fn_name, fn_name, fn_name, fn_name
-                        ));
-                    }
-                }
+                        fn_name, fn_name, fn_name, fn_name
+                    ),
+                    None,
+                );
             }
         }
 
@@ -802,14 +889,20 @@ impl<'a> JsCodegen<'a> {
             if script.lang == ScriptLang::Js && script.context == ScriptContext::Client {
                 let compiled_client = self.compile_client_script(&script.code);
                 if !compiled_client.is_empty() {
-                    sb.push_str("\n  // User Client Script\n  ");
-                    sb.push_str(&compiled_client.replace('\n', "\n  "));
-                    sb.push_str("\n");
+                    self.push_js(&mut sb, "\n  // User Client Script\n", Some(script.line));
+                    for (offset, cline) in compiled_client.lines().enumerate() {
+                        self.push_js(
+                            &mut sb,
+                            &format!("  {}\n", cline),
+                            Some(script.line + offset),
+                        );
+                    }
                 }
             }
         }
 
-        sb.push_str(
+        self.push_js(
+            &mut sb,
             r#"  document.addEventListener("DOMContentLoaded", function() {
     const root = document.getElementById("app");
     if (!root) return;
@@ -823,19 +916,20 @@ impl<'a> JsCodegen<'a> {
     }
 
 "#,
+            None,
         );
 
         let root_nodes = self.component.root_nodes.clone();
         for node in &root_nodes {
             let node_var = self.emit_node(&mut sb, node);
-            sb.push_str(&format!("    root.appendChild({});\n", node_var));
+            self.push_js(
+                &mut sb,
+                &format!("    root.appendChild({});\n", node_var),
+                Some(node.line),
+            );
         }
 
-        sb.push_str(
-            r#"  });
-})();
-"#,
-        );
+        self.push_js(&mut sb, "  });\n})();\n", None);
 
         sb
     }
@@ -843,11 +937,22 @@ impl<'a> JsCodegen<'a> {
     fn emit_node(&mut self, sb: &mut String, node: &Node) -> String {
         match node.node_type {
             NodeType::Element => {
+                if let Some(&comp_id) = self.component_map.get(&node.tag) {
+                    return self.emit_component_instance(sb, node, comp_id);
+                }
                 let el_var = self.next_var("el");
-                sb.push_str(&format!(
-                    "    const {} = document.createElement(\"{}\");\n",
-                    el_var, node.tag
-                ));
+                self.push_js(
+                    sb,
+                    &format!("    const {} = document.createElement(\"{}\");\n", el_var, node.tag),
+                    Some(node.line),
+                );
+                if let Some(ref sa) = self.scope_attr.clone() {
+                    self.push_js(
+                        sb,
+                        &format!("    {}.setAttribute(\"{}\", \"\");\n", el_var, sa),
+                        Some(node.line),
+                    );
+                }
 
                 // Attributes
                 for attr in &node.attributes {
@@ -867,26 +972,38 @@ impl<'a> JsCodegen<'a> {
                             expr.to_string()
                         };
                         let formatted = self.format_expr(&normalized_expr);
-                        sb.push_str(&format!(
-                            "    {}.setAttribute(\"{}\", {});\n",
-                            el_var, attr_name_esc, formatted
-                        ));
-                        sb.push_str(&format!(
-                            "    subscribe(() => {{ {}.setAttribute(\"{}\", {}); }});\n",
-                            el_var, attr_name_esc, formatted
-                        ));
+                        self.push_js(
+                            sb,
+                            &format!(
+                                "    {}.setAttribute(\"{}\", {});\n",
+                                el_var, attr_name_esc, formatted
+                            ),
+                            Some(node.line),
+                        );
+                        self.push_js(
+                            sb,
+                            &format!(
+                                "    subscribe(() => {{ {}.setAttribute(\"{}\", {}); }});\n",
+                                el_var, attr_name_esc, formatted
+                            ),
+                            Some(node.line),
+                        );
                     } else {
                         let val = if expand_attr && !attr.value.is_empty() {
                             crate::compiler::unocss::expand_variant_groups(&attr.value)
                         } else {
                             attr.value.clone()
                         };
-                        sb.push_str(&format!(
-                            "    {}.setAttribute(\"{}\", \"{}\");\n",
-                            el_var,
-                            attr_name_esc,
-                            Self::escape_js_string(&val)
-                        ));
+                        self.push_js(
+                            sb,
+                            &format!(
+                                "    {}.setAttribute(\"{}\", \"{}\");\n",
+                                el_var,
+                                attr_name_esc,
+                                Self::escape_js_string(&val)
+                            ),
+                            Some(node.line),
+                        );
                     }
                 }
 
@@ -894,7 +1011,8 @@ impl<'a> JsCodegen<'a> {
                 for binding in &node.bindings {
                     let var_name = &binding.variable;
                     let is_state = !self.local_vars.iter().any(|v| v == var_name)
-                        && self.component.states.iter().any(|s| s.name == *var_name);
+                        && (self.component.states.iter().any(|s| s.name == *var_name)
+                            || self.component.props.iter().any(|p| p.name == *var_name));
                     let target_expr = if is_state {
                         format!("state.{}", var_name)
                     } else {
@@ -902,25 +1020,49 @@ impl<'a> JsCodegen<'a> {
                     };
 
                     if binding.property == "value" {
-                        sb.push_str(&format!("    {}.value = {};\n", el_var, target_expr));
-                        sb.push_str(&format!(
-                            "    subscribe(() => {{ if ({}.value !== {}) {}.value = {} != null ? {} : \"\"; }});\n",
-                            el_var, target_expr, el_var, target_expr, target_expr
-                        ));
-                        sb.push_str(&format!(
-                            "    {}.addEventListener(\"input\", function(e) {{ {} = e.target.value; update(); }});\n",
-                            el_var, target_expr
-                        ));
+                        self.push_js(
+                            sb,
+                            &format!("    {}.value = {};\n", el_var, target_expr),
+                            Some(binding.line),
+                        );
+                        self.push_js(
+                            sb,
+                            &format!(
+                                "    subscribe(() => {{ if ({}.value !== {}) {}.value = {} != null ? {} : \"\"; }});\n",
+                                el_var, target_expr, el_var, target_expr, target_expr
+                            ),
+                            Some(binding.line),
+                        );
+                        self.push_js(
+                            sb,
+                            &format!(
+                                "    {}.addEventListener(\"input\", function(e) {{ {} = e.target.value; update(); }});\n",
+                                el_var, target_expr
+                            ),
+                            Some(binding.line),
+                        );
                     } else if binding.property == "checked" {
-                        sb.push_str(&format!("    {}.checked = Boolean({});\n", el_var, target_expr));
-                        sb.push_str(&format!(
-                            "    subscribe(() => {{ {}.checked = Boolean({}); }});\n",
-                            el_var, target_expr
-                        ));
-                        sb.push_str(&format!(
-                            "    {}.addEventListener(\"change\", function(e) {{ {} = e.target.checked; update(); }});\n",
-                            el_var, target_expr
-                        ));
+                        self.push_js(
+                            sb,
+                            &format!("    {}.checked = Boolean({});\n", el_var, target_expr),
+                            Some(binding.line),
+                        );
+                        self.push_js(
+                            sb,
+                            &format!(
+                                "    subscribe(() => {{ {}.checked = Boolean({}); }});\n",
+                                el_var, target_expr
+                            ),
+                            Some(binding.line),
+                        );
+                        self.push_js(
+                            sb,
+                            &format!(
+                                "    {}.addEventListener(\"change\", function(e) {{ {} = e.target.checked; update(); }});\n",
+                                el_var, target_expr
+                            ),
+                            Some(binding.line),
+                        );
                     }
                 }
 
@@ -937,6 +1079,12 @@ impl<'a> JsCodegen<'a> {
                             client_funcs.insert(name, pass_event);
                         }
                     }
+                }
+                for code in &self.extra_rpc_python {
+                    rpc_funcs.extend(Self::extract_python_function_names(code));
+                }
+                for code in &self.extra_rpc_rust {
+                    rpc_funcs.extend(Self::extract_rust_function_names(code));
                 }
 
                 // Events (click / on:click / onclick / modifiers / arrow callbacks / awaited RPC)
@@ -983,16 +1131,24 @@ impl<'a> JsCodegen<'a> {
                     let needs_async = formatted_base.contains("await ");
                     let async_kw = if needs_async { "async " } else { "" };
                     let opts_arg = if is_once { ", { once: true }" } else { "" };
-                    sb.push_str(&format!(
-                        "    {}.addEventListener(\"{}\", {}function(event) {{ {}{}; update(); }}{});\n",
-                        el_var, event.event_name, async_kw, mod_prefix, formatted_base, opts_arg
-                    ));
+                    self.push_js(
+                        sb,
+                        &format!(
+                            "    {}.addEventListener(\"{}\", {}function(event) {{ {}{}; update(); }}{});\n",
+                            el_var, event.event_name, async_kw, mod_prefix, formatted_base, opts_arg
+                        ),
+                        Some(event.line),
+                    );
                 }
 
                 // Children
                 for child in &node.children {
                     let child_var = self.emit_node(sb, child);
-                    sb.push_str(&format!("    {}.appendChild({});\n", el_var, child_var));
+                    self.push_js(
+                        sb,
+                        &format!("    {}.appendChild({});\n", el_var, child_var),
+                        Some(child.line),
+                    );
                 }
 
                 el_var
@@ -1000,91 +1156,139 @@ impl<'a> JsCodegen<'a> {
             NodeType::Text => {
                 let txt_var = self.next_var("txt");
                 let escaped = Self::escape_js_string(&node.content);
-                sb.push_str(&format!(
-                    "    const {} = document.createTextNode(\"{}\");\n",
-                    txt_var, escaped
-                ));
+                self.push_js(
+                    sb,
+                    &format!(
+                        "    const {} = document.createTextNode(\"{}\");\n",
+                        txt_var, escaped
+                    ),
+                    Some(node.line),
+                );
                 txt_var
             }
             NodeType::DynamicText => {
                 let dyn_var = self.next_var("txt_dyn");
-                sb.push_str(&format!(
-                    "    const {} = document.createTextNode(\"\");\n",
-                    dyn_var
-                ));
+                self.push_js(
+                    sb,
+                    &format!(
+                        "    const {} = document.createTextNode(\"\");\n",
+                        dyn_var
+                    ),
+                    Some(node.line),
+                );
                 let formatted = self.format_expr(&node.content);
-                sb.push_str(&format!("    __setNodeText({}, {});\n", dyn_var, formatted));
-                sb.push_str(&format!(
-                    "    subscribe(() => {{ __setNodeText({}, {}); }});\n",
-                    dyn_var, formatted
-                ));
+                self.push_js(
+                    sb,
+                    &format!("    __setNodeText({}, {});\n", dyn_var, formatted),
+                    Some(node.line),
+                );
+                self.push_js(
+                    sb,
+                    &format!(
+                        "    subscribe(() => {{ __setNodeText({}, {}); }});\n",
+                        dyn_var, formatted
+                    ),
+                    Some(node.line),
+                );
                 dyn_var
             }
             NodeType::IfBlock => {
                 let if_container = self.next_var("if_cont");
                 let scope_var = self.next_var("__scope");
-                sb.push_str(&format!(
-                    "    const {} = document.createElement(\"span\");\n",
-                    if_container
-                ));
-                sb.push_str(&format!(
-                    "    {}.style.display = \"contents\";\n",
-                    if_container
-                ));
-                sb.push_str(&format!(
-                    "    const {} = __curr_scope + \"/if_\" + (++__scope_seq);\n",
-                    scope_var
-                ));
+                self.push_js(
+                    sb,
+                    &format!(
+                        "    const {} = document.createElement(\"span\");\n",
+                        if_container
+                    ),
+                    Some(node.line),
+                );
+                self.push_js(
+                    sb,
+                    &format!(
+                        "    {}.style.display = \"contents\";\n",
+                        if_container
+                    ),
+                    Some(node.line),
+                );
+                self.push_js(
+                    sb,
+                    &format!(
+                        "    const {} = __curr_scope + \"/if_\" + (++__scope_seq);\n",
+                        scope_var
+                    ),
+                    Some(node.line),
+                );
 
                 let cond_expr = node.condition.as_deref().unwrap_or("true");
                 let formatted_cond = self.format_expr(cond_expr);
 
                 let render_fn = self.next_var("__render_if");
                 let prev_scope = self.next_var("__prev_scope");
-                sb.push_str(&format!("    function {}() {{\n", render_fn));
-                sb.push_str(&format!("      __clear_scope({});\n", scope_var));
-                sb.push_str(&format!("      const {} = __curr_scope;\n", prev_scope));
-                sb.push_str(&format!("      __curr_scope = {};\n", scope_var));
-                sb.push_str("      try {\n");
-                sb.push_str(&format!("      {}.innerHTML = \"\";\n", if_container));
-                sb.push_str(&format!("      if ({}) {{\n", formatted_cond));
+                self.push_js(sb, &format!("    function {}() {{\n", render_fn), Some(node.line));
+                self.push_js(sb, &format!("      __clear_scope({});\n", scope_var), Some(node.line));
+                self.push_js(sb, &format!("      const {} = __curr_scope;\n", prev_scope), Some(node.line));
+                self.push_js(sb, &format!("      __curr_scope = {};\n", scope_var), Some(node.line));
+                self.push_js(sb, "      try {\n", Some(node.line));
+                self.push_js(sb, &format!("      {}.innerHTML = \"\";\n", if_container), Some(node.line));
+                self.push_js(sb, &format!("      if ({}) {{\n", formatted_cond), Some(node.line));
 
                 for child in &node.consequent {
                     let child_var = self.emit_node(sb, child);
-                    sb.push_str(&format!("        {}.appendChild({});\n", if_container, child_var));
+                    self.push_js(
+                        sb,
+                        &format!("        {}.appendChild({});\n", if_container, child_var),
+                        Some(child.line),
+                    );
                 }
 
                 if !node.alternate.is_empty() {
-                    sb.push_str("      } else {\n");
+                    self.push_js(sb, "      } else {\n", Some(node.line));
                     for child in &node.alternate {
                         let child_var = self.emit_node(sb, child);
-                        sb.push_str(&format!("        {}.appendChild({});\n", if_container, child_var));
+                        self.push_js(
+                            sb,
+                            &format!("        {}.appendChild({});\n", if_container, child_var),
+                            Some(child.line),
+                        );
                     }
                 }
-                sb.push_str("      }\n");
-                sb.push_str(&format!("      }} finally {{ __curr_scope = {}; }}\n", prev_scope));
-                sb.push_str("    }\n");
+                self.push_js(sb, "      }\n", Some(node.line));
+                self.push_js(sb, &format!("      }} finally {{ __curr_scope = {}; }}\n", prev_scope), Some(node.line));
+                self.push_js(sb, "    }\n", Some(node.line));
 
-                sb.push_str(&format!("    {}();\n", render_fn));
-                sb.push_str(&format!("    subscribe({});\n", render_fn));
+                self.push_js(sb, &format!("    {}();\n", render_fn), Some(node.line));
+                self.push_js(sb, &format!("    subscribe({});\n", render_fn), Some(node.line));
 
                 if_container
             }
             NodeType::EachBlock => {
                 let each_container = self.next_var("each_cont");
                 let scope_var = self.next_var("__scope");
-                sb.push_str(&format!(
-                    "    const {} = document.createElement(\"span\");\n",
-                    each_container
-                ));
-                sb.push_str(&format!(
-                    "    {}.style.display = \"contents\";\n",
-                    each_container
-                ));
-                sb.push_str(&format!(
-                    "    const {} = __curr_scope + \"/each_\" + (++__scope_seq);\n",
-                    scope_var
-                ));
+                self.push_js(
+                    sb,
+                    &format!(
+                        "    const {} = document.createElement(\"span\");\n",
+                        each_container
+                    ),
+                    Some(node.line),
+                );
+                self.push_js(
+                    sb,
+                    &format!(
+                        "    {}.style.display = \"contents\";\n",
+                        each_container
+                    ),
+                    Some(node.line),
+                );
+                self.push_js(
+                    sb,
+                    &format!(
+                        "    const {} = __curr_scope + \"/each_\" + (++__scope_seq);\n",
+                        scope_var
+                    ),
+                    Some(node.line),
+                );
 
                 let col_expr = node.collection.as_deref().unwrap_or("[]");
                 let formatted_col = self.format_expr(col_expr);
@@ -1093,20 +1297,24 @@ impl<'a> JsCodegen<'a> {
 
                 let render_fn = self.next_var("__render_each");
                 let prev_scope = self.next_var("__prev_scope");
-                sb.push_str(&format!("    function {}() {{\n", render_fn));
-                sb.push_str(&format!("      __clear_scope({});\n", scope_var));
-                sb.push_str(&format!("      const {} = __curr_scope;\n", prev_scope));
-                sb.push_str(&format!("      __curr_scope = {};\n", scope_var));
-                sb.push_str("      try {\n");
-                sb.push_str(&format!("      {}.innerHTML = \"\";\n", each_container));
-                sb.push_str(&format!(
-                    "      const __list = {} || [];\n",
-                    formatted_col
-                ));
-                sb.push_str("      for (let __idx = 0; __idx < __list.length; __idx++) {\n");
-                sb.push_str(&format!("        const {} = __list[__idx];\n", item_name));
+                self.push_js(sb, &format!("    function {}() {{\n", render_fn), Some(node.line));
+                self.push_js(sb, &format!("      __clear_scope({});\n", scope_var), Some(node.line));
+                self.push_js(sb, &format!("      const {} = __curr_scope;\n", prev_scope), Some(node.line));
+                self.push_js(sb, &format!("      __curr_scope = {};\n", scope_var), Some(node.line));
+                self.push_js(sb, "      try {\n", Some(node.line));
+                self.push_js(sb, &format!("      {}.innerHTML = \"\";\n", each_container), Some(node.line));
+                self.push_js(
+                    sb,
+                    &format!(
+                        "      const __list = {} || [];\n",
+                        formatted_col
+                    ),
+                    Some(node.line),
+                );
+                self.push_js(sb, "      for (let __idx = 0; __idx < __list.length; __idx++) {\n", Some(node.line));
+                self.push_js(sb, &format!("        const {} = __list[__idx];\n", item_name), Some(node.line));
                 if let Some(idx_name) = index_name {
-                    sb.push_str(&format!("        const {} = __idx;\n", idx_name));
+                    self.push_js(sb, &format!("        const {} = __idx;\n", idx_name), Some(node.line));
                 }
 
                 self.local_vars.push(item_name.to_string());
@@ -1115,20 +1323,484 @@ impl<'a> JsCodegen<'a> {
                 }
                 for child in &node.children {
                     let child_var = self.emit_node(sb, child);
-                    sb.push_str(&format!("        {}.appendChild({});\n", each_container, child_var));
+                    self.push_js(
+                        sb,
+                        &format!("        {}.appendChild({});\n", each_container, child_var),
+                        Some(child.line),
+                    );
                 }
                 if index_name.is_some() {
                     self.local_vars.pop();
                 }
                 self.local_vars.pop();
-                sb.push_str("      }\n");
-                sb.push_str(&format!("      }} finally {{ __curr_scope = {}; }}\n", prev_scope));
-                sb.push_str("    }\n");
+                self.push_js(sb, "      }\n", Some(node.line));
+                self.push_js(sb, &format!("      }} finally {{ __curr_scope = {}; }}\n", prev_scope), Some(node.line));
+                self.push_js(sb, "    }\n", Some(node.line));
 
-                sb.push_str(&format!("    {}();\n", render_fn));
-                sb.push_str(&format!("    subscribe({});\n", render_fn));
+                self.push_js(sb, &format!("    {}();\n", render_fn), Some(node.line));
+                self.push_js(sb, &format!("    subscribe({});\n", render_fn), Some(node.line));
 
                 each_container
+            }
+            NodeType::Slot => {
+                let slot_var = self.next_var("slot_cont");
+                let sname = if node.content.is_empty() {
+                    "default"
+                } else {
+                    &node.content
+                };
+                self.push_js(
+                    sb,
+                    &format!("    const {} = document.createElement(\"span\");\n", slot_var),
+                    Some(node.line),
+                );
+                self.push_js(
+                    sb,
+                    &format!("    {}.style.display = \"contents\";\n", slot_var),
+                    Some(node.line),
+                );
+                let s_esc = Self::escape_js_string(sname);
+                self.push_js(
+                    sb,
+                    &format!("    if (__slots && __slots[\"{}\"]) {{\n", s_esc),
+                    Some(node.line),
+                );
+                self.push_js(
+                    sb,
+                    &format!("      __slots[\"{}\"]({});\n", s_esc, slot_var),
+                    Some(node.line),
+                );
+                if !node.children.is_empty() {
+                    self.push_js(sb, "    } else {\n", Some(node.line));
+                    for child in &node.children {
+                        let child_var = self.emit_node(sb, child);
+                        self.push_js(
+                            sb,
+                            &format!("      {}.appendChild({});\n", slot_var, child_var),
+                            Some(child.line),
+                        );
+                    }
+                }
+                self.push_js(sb, "    }\n", Some(node.line));
+                slot_var
+            }
+        }
+    }
+
+    fn emit_component_instance(&mut self, sb: &mut String, node: &Node, comp_id: usize) -> String {
+        let inst_var = self.next_var("comp");
+        let props_var = self.next_var("props");
+        let slots_var = self.next_var("slots");
+        let binds_var = self.next_var("binds");
+
+        // Partition children by `slot="name"` attribute into slot builders
+        let mut named_slots: HashMap<String, Vec<Node>> = HashMap::new();
+        for child in &node.children {
+            let slot_name = child
+                .attributes
+                .iter()
+                .find(|a| a.name == "slot")
+                .map(|a| a.value.clone())
+                .unwrap_or_else(|| "default".to_string());
+            named_slots.entry(slot_name).or_default().push(child.clone());
+        }
+
+        self.push_js(sb, &format!("    const {} = {{\n", props_var), Some(node.line));
+        let mut reactive_props: Vec<(String, String)> = Vec::new();
+        for attr in &node.attributes {
+            if attr.name == "slot" {
+                continue;
+            }
+            let pname = Self::escape_js_string(&attr.name);
+            if attr.value.starts_with('{') && attr.value.ends_with('}') && attr.value.len() >= 2 {
+                let expr = &attr.value[1..attr.value.len() - 1];
+                let formatted = self.format_expr(expr);
+                self.push_js(
+                    sb,
+                    &format!("      \"{}\": {},\n", pname, formatted),
+                    Some(node.line),
+                );
+                reactive_props.push((pname, formatted));
+            } else if attr.value.is_empty() {
+                self.push_js(sb, &format!("      \"{}\": true,\n", pname), Some(node.line));
+            } else {
+                let val_esc = Self::escape_js_string(&attr.value);
+                self.push_js(
+                    sb,
+                    &format!("      \"{}\": \"{}\",\n", pname, val_esc),
+                    Some(node.line),
+                );
+            }
+        }
+        self.push_js(sb, "    };\n", Some(node.line));
+
+        self.push_js(sb, &format!("    const {} = {{\n", binds_var), Some(node.line));
+        let mut bound_props: Vec<(String, String)> = Vec::new();
+        for binding in &node.bindings {
+            let var_name = &binding.variable;
+            let is_state = !self.local_vars.iter().any(|v| v == var_name)
+                && (self.component.states.iter().any(|s| s.name == *var_name)
+                    || self.component.props.iter().any(|p| p.name == *var_name));
+            let target_expr = if is_state {
+                format!("state.{}", var_name)
+            } else {
+                var_name.clone()
+            };
+            let bprop = Self::escape_js_string(&binding.property);
+            self.push_js(
+                sb,
+                &format!(
+                    "      \"{}\": {{ get: function() {{ return {}; }}, set: function(__v) {{ if ({} !== __v) {{ {} = __v; update(); }} }} }},\n",
+                    bprop, target_expr, target_expr, target_expr
+                ),
+                Some(binding.line),
+            );
+            bound_props.push((bprop, target_expr));
+        }
+        self.push_js(sb, "    };\n", Some(node.line));
+
+        self.push_js(sb, &format!("    const {} = {{\n", slots_var), Some(node.line));
+        let mut slot_keys: Vec<String> = named_slots.keys().cloned().collect();
+        slot_keys.sort();
+        for sname in slot_keys {
+            let children = named_slots.get(&sname).unwrap();
+            self.push_js(
+                sb,
+                &format!("      \"{}\": function(__slot_target) {{\n", Self::escape_js_string(&sname)),
+                Some(node.line),
+            );
+            for c in children {
+                let cvar = self.emit_node(sb, c);
+                self.push_js(
+                    sb,
+                    &format!("        __slot_target.appendChild({});\n", cvar),
+                    Some(c.line),
+                );
+            }
+            self.push_js(sb, "      },\n", Some(node.line));
+        }
+        self.push_js(sb, "    };\n", Some(node.line));
+
+        let fn_name = format!("__comp_{}", comp_id);
+        self.push_js(
+            sb,
+            &format!("    const {} = {}({}, {}, {});\n", inst_var, fn_name, props_var, slots_var, binds_var),
+            Some(node.line),
+        );
+        self.push_js(
+            sb,
+            &format!("    __on_scope_cleanup(function() {{ if ({} && {}.destroy) {}.destroy(); }});\n", inst_var, inst_var, inst_var),
+            Some(node.line),
+        );
+
+        for (pname, formatted_expr) in reactive_props {
+            self.push_js(
+                sb,
+                &format!("    subscribe(function() {{ {}.setProp(\"{}\", {}); }});\n", inst_var, pname, formatted_expr),
+                Some(node.line),
+            );
+        }
+        for (bprop, target_expr) in bound_props {
+            self.push_js(
+                sb,
+                &format!("    subscribe(function() {{ {}.setProp(\"{}\", {}); }});\n", inst_var, bprop, target_expr),
+                Some(node.line),
+            );
+        }
+
+        format!("{}.el", inst_var)
+    }
+
+    fn emit_child_component_factory(&mut self, comp_id: usize, scope_attr: Option<String>, src_idx: usize) -> (String, Vec<Option<(usize, usize)>>) {
+        self.src_idx = src_idx;
+        self.scope_attr = scope_attr;
+        self.has_slots_context = true;
+        self.line_mappings.clear();
+        let mut sb = String::new();
+
+        let fn_name = format!("__comp_{}", comp_id);
+        self.push_js(
+            &mut sb,
+            &format!(
+                r#"  function {}(__init_props, __slots, __bindings) {{
+    __init_props = __init_props || {{}};
+    __bindings = __bindings || {{}};
+    function __setNodeText(node, val) {{
+      if (val && typeof val.then === "function") {{
+        val.then(res => {{ node.data = res != null ? res : ""; }});
+      }} else {{
+        node.data = val != null ? val : "";
+      }}
+    }}
+    const __comp_root = document.createElement("span");
+    __comp_root.style.display = "contents";
+    const __cleanups = [];
+    function __on_scope_cleanup(fn) {{
+      __cleanups.push({{ fn: fn, scope: __curr_scope }});
+    }}
+    let subscribers = [];
+    let __curr_scope = "root";
+    let __scope_seq = 0;
+    let __updating = false;
+    let __syncing_props = false;
+    const state = {{
+"#,
+                fn_name
+            ),
+            None,
+        );
+
+        for state in &self.component.states {
+            self.push_js(
+                &mut sb,
+                &format!("      {}: {},\n", state.name, state.initial_value),
+                Some(state.line),
+            );
+        }
+        for prop in &self.component.props {
+            let def = prop.default_value.as_deref().unwrap_or("undefined");
+            self.push_js(
+                &mut sb,
+                &format!(
+                    "      {}: (__bindings[\"{}\"] ? __bindings[\"{}\"].get() : (__init_props[\"{}\"] !== undefined ? __init_props[\"{}\"] : {})),\n",
+                    prop.name, prop.name, prop.name, prop.name, prop.name, def
+                ),
+                Some(prop.line),
+            );
+        }
+        for der in &self.component.derived {
+            if !self.component.states.iter().any(|s| s.name == der.name)
+                && !self.component.props.iter().any(|p| p.name == der.name)
+            {
+                self.push_js(&mut sb, &format!("      {}: null,\n", der.name), Some(der.line));
+            }
+        }
+
+        self.push_js(&mut sb, "    };\n\n    function __recompute_derived() {\n", None);
+        for der in &self.component.derived {
+            let formatted = self.format_expr(&der.expression);
+            self.push_js(
+                &mut sb,
+                &format!("      state.{} = {};\n", der.name, formatted),
+                Some(der.line),
+            );
+        }
+        self.push_js(
+            &mut sb,
+            r#"    }
+    __recompute_derived();
+
+    function subscribe(fn) {
+      subscribers.push({ fn: fn, scope: __curr_scope });
+    }
+    function __clear_scope(prefix) {
+      for (let i = __cleanups.length - 1; i >= 0; i--) {
+        if (__cleanups[i].scope === prefix || __cleanups[i].scope.startsWith(prefix + "/")) {
+          try { __cleanups[i].fn(); } catch (_) {}
+          __cleanups.splice(i, 1);
+        }
+      }
+      subscribers = subscribers.filter(function(s) {
+        return s.scope !== prefix && !s.scope.startsWith(prefix + "/");
+      });
+    }
+    function update() {
+      if (__updating) return;
+      __updating = true;
+      __recompute_derived();
+      try {
+        if (!__syncing_props) {
+          for (const __bk of Object.keys(__bindings)) {
+            if (Object.prototype.hasOwnProperty.call(state, __bk)) {
+              __bindings[__bk].set(state[__bk]);
+            }
+          }
+        }
+        const snapshot = subscribers.slice();
+        for (let i = 0; i < snapshot.length; i++) {
+          snapshot[i].fn();
+        }
+      } finally {
+        __updating = false;
+      }
+    }
+
+"#,
+            None,
+        );
+
+        for script in &self.component.scripts {
+            if script.lang == ScriptLang::Js && script.context == ScriptContext::Client {
+                let compiled_client = self.compile_client_script(&script.code);
+                if !compiled_client.is_empty() {
+                    self.push_js(&mut sb, "    // Component Client Script\n", Some(script.line));
+                    for (offset, cline) in compiled_client.lines().enumerate() {
+                        self.push_js(&mut sb, &format!("    {}\n", cline), Some(script.line + offset));
+                    }
+                }
+            }
+        }
+
+        let root_nodes = self.component.root_nodes.clone();
+        for node in &root_nodes {
+            let node_var = self.emit_node(&mut sb, node);
+            self.push_js(
+                &mut sb,
+                &format!("    __comp_root.appendChild({});\n", node_var),
+                Some(node.line),
+            );
+        }
+
+        self.push_js(
+            &mut sb,
+            r#"    return {
+      el: __comp_root,
+      setProp: function(k, v) {
+        if (state[k] === v) return;
+        __syncing_props = true;
+        try {
+          state[k] = v;
+          update();
+        } finally {
+          __syncing_props = false;
+        }
+      },
+      destroy: function() {
+        __clear_scope("root");
+        subscribers = [];
+      }
+    };
+  }
+
+"#,
+            None,
+        );
+
+        let mappings = std::mem::take(&mut self.line_mappings);
+        (sb, mappings)
+    }
+
+    /// Generates unified HTML, JS bundle, and optional ECMA-426 v3 source map for a component graph.
+    pub fn generate_graph_bundle(
+        project_name: &str,
+        graph: &ResolvedComponentGraph,
+        styles: &UnifiedCssOutput,
+        unocss_cfg: &UnoCssConfig,
+        minify: bool,
+        emit_source_map: bool,
+    ) -> CodegenOutput {
+        let expand_groups = unocss_cfg.enabled && unocss_cfg.mode != "off" && unocss_cfg.variant_group;
+        let root_loaded = &graph.components[0];
+
+        // Collect all Python/Rust server scripts across the graph so every component shares RPC knowledge
+        let mut all_py = Vec::new();
+        let mut all_rs = Vec::new();
+        for comp_entry in &graph.components {
+            for s in &comp_entry.component.scripts {
+                if s.lang == ScriptLang::Python && s.context == ScriptContext::Server {
+                    all_py.push(s.code.clone());
+                } else if s.lang == ScriptLang::Rust && s.context == ScriptContext::Native {
+                    all_rs.push(s.code.clone());
+                }
+            }
+        }
+
+        let mut root_gen = JsCodegen::new(&root_loaded.component, project_name);
+        root_gen.expand_variant_groups = expand_groups;
+        root_gen.component_map = root_loaded.child_imports.clone();
+        root_gen.extra_rpc_python = all_py.clone();
+        root_gen.extra_rpc_rust = all_rs.clone();
+        if !root_loaded.component.styles.trim().is_empty() {
+            root_gen.scope_attr = Some(root_loaded.scope_attr.clone());
+        }
+
+        let html = root_gen.generate_html_with_css(
+            Some(&styles.base_css),
+            &styles.processed_custom_style,
+            Some(&styles.utilities_css),
+        );
+
+        let mut full_js = root_gen.generate_js();
+        let mut full_mappings = std::mem::take(&mut root_gen.line_mappings);
+
+        // Emit factories for all imported components (1..N) inside the IIFE before closing `})();`
+        if graph.components.len() > 1 {
+            let closing_marker = "})();\n";
+            if let Some(pos) = full_js.rfind(closing_marker) {
+                let mut factories_js = String::new();
+                let mut factories_map: Vec<Option<(usize, usize)>> = Vec::new();
+                let removed_tail_lines = full_js[pos..].matches('\n').count();
+                full_js.truncate(pos);
+                for _ in 0..removed_tail_lines {
+                    full_mappings.pop();
+                }
+
+                for (idx, child) in graph.components.iter().enumerate().skip(1) {
+                    let mut child_gen = JsCodegen::new(&child.component, project_name);
+                    child_gen.expand_variant_groups = expand_groups;
+                    child_gen.component_map = child.child_imports.clone();
+                    child_gen.extra_rpc_python = all_py.clone();
+                    child_gen.extra_rpc_rust = all_rs.clone();
+                    let child_scope = if !child.component.styles.trim().is_empty() {
+                        Some(child.scope_attr.clone())
+                    } else {
+                        None
+                    };
+                    let (cjs, cmap) = child_gen.emit_child_component_factory(
+                        idx,
+                        child_scope,
+                        idx,
+                    );
+                    factories_js.push_str(&cjs);
+                    factories_map.extend(cmap);
+                }
+
+                full_js.push_str(&factories_js);
+                full_mappings.extend(factories_map);
+                full_js.push_str("})();\n");
+                full_mappings.push(None);
+            }
+        }
+
+        let (final_html, final_js, final_mappings) = if minify {
+            let min_html = Self::minify_html_and_css(&html);
+            let mut m_lines = Vec::new();
+            let mut m_maps = Vec::new();
+            for (idx, raw_line) in full_js.lines().enumerate() {
+                let trimmed = raw_line.trim();
+                if trimmed.is_empty()
+                    || (trimmed.starts_with("//") && !trimmed.starts_with("//# sourceMappingURL="))
+                {
+                    continue;
+                }
+                m_lines.push(trimmed);
+                m_maps.push(full_mappings.get(idx).copied().flatten());
+            }
+            (min_html, m_lines.join("\n"), m_maps)
+        } else {
+            (html, full_js, full_mappings)
+        };
+
+        if emit_source_map {
+            let mut js_with_url = final_js;
+            if !js_with_url.ends_with('\n') {
+                js_with_url.push('\n');
+            }
+            js_with_url.push_str("//# sourceMappingURL=app.js.map\n");
+
+            let sources: Vec<String> = graph.components.iter().map(|c| c.rel_path.clone()).collect();
+            let contents: Vec<String> = graph.components.iter().map(|c| c.source_text.clone()).collect();
+            let map_json = SourceMapBuilder::build("app.js", &sources, &contents, &final_mappings);
+            CodegenOutput {
+                html: final_html,
+                js: js_with_url,
+                source_map: Some(map_json),
+            }
+        } else {
+            CodegenOutput {
+                html: final_html,
+                js: final_js,
+                source_map: None,
             }
         }
     }
@@ -1142,6 +1814,7 @@ impl<'a> JsCodegen<'a> {
         .unwrap_or_else(|_| CodegenOutput {
             html: self.generate_html(),
             js: self.generate_js(),
+            source_map: None,
         })
     }
 
@@ -1155,13 +1828,27 @@ impl<'a> JsCodegen<'a> {
             tailwind_cfg,
             project_dir,
         )?;
+        let scoped_custom = if !self.component.styles.trim().is_empty() {
+            let sa = self
+                .scope_attr
+                .clone()
+                .unwrap_or_else(|| compute_scope_attr(self.project_name));
+            self.scope_attr = Some(sa.clone());
+            scope_component_css(&tw.processed_custom_style, &sa)
+        } else {
+            tw.processed_custom_style
+        };
         let html = self.generate_html_with_css(
             Some(&tw.tailwind_base),
-            &tw.processed_custom_style,
+            &scoped_custom,
             Some(&tw.tailwind_utilities),
         );
         let js = self.generate_js();
-        Ok(CodegenOutput { html, js })
+        Ok(CodegenOutput {
+            html,
+            js,
+            source_map: None,
+        })
     }
 
     pub fn generate_with_styles(
@@ -1186,12 +1873,26 @@ impl<'a> JsCodegen<'a> {
     ) -> CodegenOutput {
         self.expand_variant_groups =
             unocss_cfg.enabled && unocss_cfg.mode != "off" && unocss_cfg.variant_group;
+        let scoped_custom = if !self.component.styles.trim().is_empty() {
+            let sa = self
+                .scope_attr
+                .clone()
+                .unwrap_or_else(|| compute_scope_attr(self.project_name));
+            self.scope_attr = Some(sa.clone());
+            scope_component_css(&styles.processed_custom_style, &sa)
+        } else {
+            styles.processed_custom_style.clone()
+        };
         let html = self.generate_html_with_css(
             Some(&styles.base_css),
-            &styles.processed_custom_style,
+            &scoped_custom,
             Some(&styles.utilities_css),
         );
         let js = self.generate_js();
-        CodegenOutput { html, js }
+        CodegenOutput {
+            html,
+            js,
+            source_map: None,
+        }
     }
 }

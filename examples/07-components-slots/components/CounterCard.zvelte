@@ -1,0 +1,31 @@
+<script>
+export let count = 0;
+export let label = "Counter";
+export let step = 1;
+$: doubled = count * 2;
+function bump() {
+  count += step;
+}
+</script>
+
+<style>
+.card-box {
+  background: rgba(15, 23, 42, 0.9);
+  border: 1px solid #38bdf8;
+  border-radius: 0.75rem;
+}
+.count-pill {
+  font-variant-numeric: tabular-nums;
+}
+</style>
+
+<div class="card-box p-4 flex items-center justify-between gap-4">
+  <div>
+    <p class="text-sm font-semibold text-sky-300">{label}</p>
+    <p class="count-pill text-xs text-slate-400">value={count} · doubled={doubled}</p>
+  </div>
+  <div class="flex items-center gap-2">
+    <button class="px-3 py-1.5 rounded-lg bg-sky-500 text-white text-xs font-semibold hover:bg-sky-400 cursor-pointer" click={bump}>+{step}</button>
+    <button class="px-3 py-1.5 rounded-lg bg-slate-800 text-slate-200 text-xs hover:bg-slate-700 cursor-pointer" click={count = 0}>Reset</button>
+  </div>
+</div>

@@ -120,7 +120,7 @@ source_maps = true
 |---|---|---|---|
 | `host` | string | `"127.0.0.1"` | Bind IP address. |
 | `port` | integer | `3000` | Initial TCP port (`zvelte dev` automatically tries `port..port+9` if busy). |
-| `hot_reload` | bool | `true` | Watches `app.toml` and entry `.zvelte` for edits, recompiles `.zvelte/dev`, restarts Python worker, and reloads connected browsers. |
+| `hot_reload` | bool | `true` | Watches `app.toml`, entry `.zvelte`, and imported child `.zvelte` files for edits, recompiles `.zvelte/dev`, restarts Python worker, and reloads connected browsers. |
 | `open_browser` | bool | `false` | Browser auto-open option flag. |
 
 ### 8. `[build]`
@@ -130,7 +130,7 @@ source_maps = true
 | `cache` | string | `".zvelte"` | Cache directory removed on `zvelte clean`. |
 | `optimization` | string | `"release"` | Build optimization label. |
 | `minify` | bool | `false` | Strips blank lines, comments, and leading whitespace in built HTML/CSS/JS outputs when `true`. |
-| `source_maps` | bool | `true` | Reserved flag for planned source-map generation (`ROADMAP.md`). |
+| `source_maps` | bool | `true` | Emits ECMA-426 Base64 VLQ Source Map v3 (`app.js.map`) + `//# sourceMappingURL=app.js.map` for multi-file debugging (`v0.1.0+`). |
 
 > [!NOTE]
 > `#` comments inside TOML files work at line starts and unquoted value ends while preserving literal `#` characters inside single- or double-quoted strings (e.g. `name = "Brand #1"`). Legacy `[zig]` / `zig_acceleration` keys are also accepted for backward compatibility.

@@ -1,8 +1,9 @@
-use std::path::Path;
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
 use crate::source::ast::*;
-use crate::source::parser::parse_component;
 use crate::config::toml_parser::parse_app_toml;
-use crate::semantic::analyzer::analyze;
+use crate::semantic::analyzer::analyze_with_imports;
+use super::components::{compile_graph_styles, load_component_graph};
 use super::js_codegen::JsCodegen;
 use super::native_compiler::{compile_native_library, generate_ctypes_bindings, parse_exported_functions};
 
@@ -10,10 +11,13 @@ pub struct BuildResult {
     pub output_dir: String,
     pub html_bytes: usize,
     pub js_bytes: usize,
+    pub source_map_bytes: usize,
     pub worker_bytes: usize,
     pub native_bytes: usize,
     pub tailwind_utilities: usize,
     pub unocss_rules: usize,
+    pub component_count: usize,
+    pub watch_paths: Vec<PathBuf>,
 }
 
 pub fn generate_python_worker(user_code: &str, ctypes_code: &str) -> String {
@@ -89,36 +93,32 @@ pub fn build_project(project_dir: &Path, output_dir_name: &str) -> Result<BuildR
     let config = parse_app_toml(&toml_content)
         .map_err(|e| format!("invalid app.toml: {}", e))?;
 
-    // 2. Read entry component
-    let entry_path = project_dir.join(&config.project.entry);
-    let entry_content = std::fs::read_to_string(&entry_path)
-        .map_err(|e| format!("failed to read {}: {}", config.project.entry, e))?;
+    // 2. Load component graph (entry + all transitive imported `.zvelte` components)
+    let graph = load_component_graph(project_dir, &config.project.entry)?;
+    let watch_paths = graph.watch_paths();
 
-    // 3. Parse component
-    let comp = parse_component(&entry_content)
-        .map_err(|e| format!("parse error in {}: {}", config.project.entry, e))?;
+    // 3. Semantic analysis across all components in graph
+    for loaded in &graph.components {
+        let import_set: HashSet<String> = loaded.child_imports.keys().cloned().collect();
+        let _ = analyze_with_imports(loaded.component.clone(), &config, &import_set)
+            .map_err(|e| format!("semantic error in {}: {}", loaded.rel_path, e))?;
+    }
 
-    // 4. Semantic analysis
-    let _ = analyze(comp.clone(), &config)
-        .map_err(|e| format!("semantic error: {}", e))?;
-
-    // 5. Create output directory
+    // 4. Create output directory
     let out_dir = project_dir.join(output_dir_name);
     std::fs::create_dir_all(&out_dir)
         .map_err(|e| format!("failed to create output dir {:?}: {}", out_dir, e))?;
 
-    // 6. Generate HTML (with integrated Tailwind CSS + UnoCSS engine) and JS
-    let styles = crate::compiler::unocss::compile_all_styles(
-        &comp,
-        &config.tailwind,
+    // 5. Compile unified CSS (Tailwind CSS + UnoCSS + per-component scoped CSS) & generate JS + source map
+    let styles = compile_graph_styles(&graph, &config.tailwind, &config.unocss, Some(project_dir))?;
+    let codegen_out = JsCodegen::generate_graph_bundle(
+        &config.project.name,
+        &graph,
+        &styles,
         &config.unocss,
-        Some(project_dir),
-    )?;
-    let mut js_gen = JsCodegen::new(&comp, &config.project.name);
-    let mut codegen_out = js_gen.generate_with_prebuilt_styles(&styles, &config.unocss);
-    if config.build.minify {
-        codegen_out = JsCodegen::minify_output(codegen_out);
-    }
+        config.build.minify,
+        config.build.source_maps,
+    );
 
     let html_path = out_dir.join("index.html");
     std::fs::write(&html_path, &codegen_out.html)
@@ -128,39 +128,47 @@ pub fn build_project(project_dir: &Path, output_dir_name: &str) -> Result<BuildR
     std::fs::write(&js_path, &codegen_out.js)
         .map_err(|e| format!("failed to write app.js: {}", e))?;
 
-    // 7. Check for native Rust script blocks & compile cdylib via rustc
+    let mut source_map_bytes = 0usize;
+    let map_path = out_dir.join("app.js.map");
+    if let Some(ref map_json) = codegen_out.source_map {
+        std::fs::write(&map_path, map_json)
+            .map_err(|e| format!("failed to write app.js.map: {}", e))?;
+        source_map_bytes = map_json.len();
+    } else if map_path.exists() {
+        let _ = std::fs::remove_file(&map_path);
+    }
+
+    // 6. Merge native Rust & Python server scripts across all components in the graph
+    let mut native_code_parts = Vec::new();
+    let mut python_code_parts = Vec::new();
+    for loaded in &graph.components {
+        for script in &loaded.component.scripts {
+            if script.lang == ScriptLang::Rust && script.context == ScriptContext::Native {
+                native_code_parts.push(script.code.clone());
+            } else if script.lang == ScriptLang::Python && script.context == ScriptContext::Server {
+                python_code_parts.push(script.code.clone());
+            }
+        }
+    }
+
     let mut native_bytes = 0;
     let mut ctypes_code = String::new();
-    let mut has_native = false;
-
-    for script in &comp.scripts {
-        if script.lang == ScriptLang::Rust && script.context == ScriptContext::Native {
-            has_native = true;
-            match compile_native_library(&out_dir, &script.code) {
-                Ok(bytes) => native_bytes = bytes,
-                Err(e) => eprintln!("  ! Warning: could not run 'rustc' ({})", e),
-            }
-            let native_funcs = parse_exported_functions(&script.code);
-            ctypes_code = generate_ctypes_bindings(&native_funcs);
-            break;
+    let has_native = !native_code_parts.is_empty();
+    if has_native {
+        let merged_rust = native_code_parts.join("\n\n");
+        match compile_native_library(&out_dir, &merged_rust) {
+            Ok(bytes) => native_bytes = bytes,
+            Err(e) => eprintln!("  ! Warning: could not run 'rustc' ({})", e),
         }
+        let native_funcs = parse_exported_functions(&merged_rust);
+        ctypes_code = generate_ctypes_bindings(&native_funcs);
     }
 
-    // 8. Write worker.py if python server scripts exist or if native Rust exists
+    // 7. Write worker.py if Python server scripts or native Rust scripts exist
     let mut worker_bytes = 0;
-    for script in &comp.scripts {
-        if script.lang == ScriptLang::Python && script.context == ScriptContext::Server {
-            let worker_code = generate_python_worker(&script.code, &ctypes_code);
-            let worker_path = out_dir.join("worker.py");
-            std::fs::write(&worker_path, &worker_code)
-                .map_err(|e| format!("failed to write worker.py: {}", e))?;
-            worker_bytes = worker_code.len();
-            break;
-        }
-    }
-
-    if worker_bytes == 0 && has_native {
-        let worker_code = generate_python_worker("", &ctypes_code);
+    if !python_code_parts.is_empty() || has_native {
+        let merged_py = python_code_parts.join("\n\n");
+        let worker_code = generate_python_worker(&merged_py, &ctypes_code);
         let worker_path = out_dir.join("worker.py");
         std::fs::write(&worker_path, &worker_code)
             .map_err(|e| format!("failed to write worker.py: {}", e))?;
@@ -171,9 +179,12 @@ pub fn build_project(project_dir: &Path, output_dir_name: &str) -> Result<BuildR
         output_dir: output_dir_name.to_string(),
         html_bytes: codegen_out.html.len(),
         js_bytes: codegen_out.js.len(),
+        source_map_bytes,
         worker_bytes,
         native_bytes,
         tailwind_utilities: styles.tailwind_utilities,
         unocss_rules: styles.unocss_rules,
+        component_count: graph.components.len(),
+        watch_paths,
     })
 }

@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.1.0] - 2026-11-28
+
+### 🧩 Multi-File Components, Props, Slots, Scoped CSS & ECMA-426 v3 Source Maps
+- **Multi-File `.zvelte` Component Graph ([components.rs](src/compiler/components.rs), [parser.rs](src/source/parser.rs), [codegen.rs](src/compiler/codegen.rs)):** Added relative `.zvelte` component imports (`import Panel from './components/Panel.zvelte';`) with DAG loading, diamond deduplication, circular import & missing component error detection, merged Python/Rust RPC workers, unified Tailwind/UnoCSS extraction across all components, semantic `UnknownComponent` checking ([analyzer.rs](src/semantic/analyzer.rs)), and transitive hot-reload watching ([server.rs](src/devserver/server.rs)).
+- **Component Props & Bidirectional Two-Way Bindings ([js_codegen.rs](src/compiler/js_codegen.rs)):** Added Svelte 3/4 `export let prop = default;` / required `export let prop;` and Svelte 5 `let { a = 1, b } = $props();` parsing, reactive one-way `setProp(...)` subscriptions, and loop-safe two-way `<CounterCard bind:count={totalCount} />` bindings via `__syncing_props` / `__bindings`.
+- **Default & Named `<slot />` Composition:** Implemented `<slot />`, `<slot name="...">`, fallback child rendering, and `slot="name"` distribution, paired with `__on_scope_cleanup` / `__clear_scope` child `destroy()` teardown on `{#if}` and `{#each}` unmounts.
+- **Component-Scoped CSS (`[data-zv-<6hex>]`):** Deterministic FNV-1a attribute scoping on each component's `<style>` rules and DOM nodes, preserving `:root`/`html`/`body`/`*`/`@keyframes`, recursing into `@media`/`@supports`, and supporting `:global(...)` opt-out while keeping Tailwind/UnoCSS utility layers global and deduplicated; guarded UnoCSS attributify extractor against `<slot>` and PascalCase component props ([unocss.rs](src/compiler/unocss.rs)).
+- **ECMA-426 Base64 VLQ Source Maps (`[build] source_maps = true`):** Emits multi-file v3 JSON `dist/app.js.map` (`sources`, `sourcesContent`, `mappings`) + `//# sourceMappingURL=app.js.map` in `zvelte build`, removes stale maps when `source_maps = false`, and serves `GET /app.js.map` in `zvelte dev`.
+- **New Showcase Example & Expanded Tests:** Added [`examples/07-components-slots`](examples/07-components-slots/) and expanded the test suite to **36 passing tests** (`2` library unit tests + `34` integration tests) plus live JS DOM & Python RPC execution checks.
+
+---
+
 ## [0.0.9] - 2026-11-27
 
 ### ⚛️ Svelte-Parity Reactivity, 🐍 Async Python RPC & 🧹 Full Audit Hardening

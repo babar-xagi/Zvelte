@@ -729,6 +729,8 @@ fn collect_attributify_candidates(
 ) {
     for node in nodes {
         let tag = node.tag.as_str();
+        let is_custom_component =
+            node.node_type == NodeType::Slot || tag.chars().next().is_some_and(|c| c.is_ascii_uppercase());
         for attr in &node.attributes {
             if attr.name == "class" {
                 if attr.value.starts_with('{') && attr.value.ends_with('}') {
@@ -749,7 +751,7 @@ fn collect_attributify_candidates(
                 continue;
             }
 
-            if !config.attributify || is_standard_html_attr(tag, &attr.name) {
+            if is_custom_component || !config.attributify || is_standard_html_attr(tag, &attr.name) {
                 continue;
             }
 

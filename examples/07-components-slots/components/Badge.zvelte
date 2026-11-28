@@ -1,0 +1,14 @@
+<script>
+let { text = "v0.1.0", tone = "sky" } = $props();
+$: toneClass = tone === "emerald" ? "bg-emerald-500/20 text-emerald-300 border-emerald-500/40" : "bg-sky-500/20 text-sky-300 border-sky-500/40";
+</script>
+
+<style>
+.badge {
+  display: inline-flex;
+  align-items: center;
+  letter-spacing: 0.04em;
+}
+</style>
+
+<span class={`badge border rounded-full px-2.5 py-0.5 text-xs font-semibold ${toneClass}`}>{text}</span>

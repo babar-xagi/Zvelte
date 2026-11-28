@@ -135,9 +135,57 @@ Supported events include `click`, `input`, `change`, `submit`, `keydown`, `keyup
 
 ---
 
-## 🎨 4. Styles, Tailwind CSS & UnoCSS (`<style>`, Attributify & Utility Classes)
+## 🧩 4. Multi-File Components, Props & Slots (`v0.1.0+`)
 
-CSS declared inside `<style>...</style>` is injected into the generated HTML `<head>`. In addition, **Zvelte (`v0.0.8+`) includes built-in zero-dependency Tailwind CSS (`v0.0.7+`) and UnoCSS (`v0.0.8+`) engines**:
+Organize larger applications into reusable `.zvelte` components with transitive imports, cycle detection, and merged CSS/Python/Rust compilation:
+
+### Importing Child Components
+```html
+<script>
+import Panel from './components/Panel.zvelte';
+import CounterCard from './components/CounterCard.zvelte';
+let total = 3;
+</script>
+
+<Panel title="Metrics">
+  <CounterCard bind:count={total} step={2} />
+</Panel>
+```
+
+### Component Props (`export let` & Svelte 5 `$props()`)
+Child components accept one-way reactive props (`title={expr}`), static attributes, or two-way bound props (`bind:count={parentVar}`):
+```html
+<script>
+// Svelte 3/4 style
+export let count = 0;
+export let label;
+
+// Svelte 5 style
+let { text = "Ready", tone = "sky" } = $props();
+</script>
+```
+
+### Default & Named Slots (`<slot />`)
+Compose parent markup inside child layouts cleanly with optional fallback content:
+```html
+<!-- Panel.zvelte -->
+<header><slot name="header"><span>Default Header</span></slot></header>
+<main><slot><p>Empty fallback body</p></slot></main>
+
+<!-- app.zvelte -->
+<Panel>
+  <span slot="header">Custom Header</span>
+  <p>Rendered inside default slot.</p>
+</Panel>
+```
+
+---
+
+## 🎨 5. Styles, Scoped CSS, Tailwind CSS & UnoCSS
+
+Every component's custom `<style>` rules are **automatically scoped** via deterministic `[data-zv-<6hex>]` attributes (`v0.1.0+`), while `:root`, `html`, `body`, `*`, `@keyframes`, and explicit `:global(...)` wrappers remain global (recusively scoping inside `@media` and `@supports`). Utility layers remain shared and deduplicated across the entire component graph.
+
+In addition, **Zvelte includes built-in zero-dependency Tailwind CSS (`v0.0.7+`) and UnoCSS (`v0.0.8+`) engines**:
 
 - **Utility Classes Directly in HTML:** Write `class="flex items-center justify-between p-6 bg-slate-900 text-sky-400 rounded-xl shadow-lg"` with zero `npm` or `node_modules`.
 - **Full Variants & Breakpoints:** Stack modifiers freely — `dark:md:hover:bg-indigo-600/90`, `focus:ring-2`, `group-hover:opacity-100`, `peer-checked:bg-emerald-500`, `before:content-['*']`, `!p-4` / `p-6!`, plus UnoCSS `lt-sm`..`lt-2xl`, `hocus:`, `children:`, `all:`, and `not-*`.

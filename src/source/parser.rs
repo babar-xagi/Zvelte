@@ -126,6 +126,8 @@ impl<'a> Parser<'a> {
 
     pub fn parse(&mut self) -> Result<Component, ParseError> {
         let mut scripts = Vec::new();
+        let mut imports = Vec::new();
+        let mut props = Vec::new();
         let mut states = Vec::new();
         let mut derived = Vec::new();
         let mut root_nodes = Vec::new();
@@ -178,13 +180,15 @@ impl<'a> Parser<'a> {
             }
         }
 
-        // Auto-extract top-level script variables & `$:` derived expressions into reactive state (Svelte-style!)
+        // Auto-extract imports, props, state variables & `$:` derived expressions (Svelte-style!)
         for script in &scripts {
-            Self::extract_script_declarations(&mut states, &mut derived, script);
+            Self::extract_script_declarations(&mut imports, &mut props, &mut states, &mut derived, script);
         }
 
         Ok(Component {
             scripts,
+            imports,
+            props,
             states,
             derived,
             root_nodes,
@@ -509,6 +513,8 @@ impl<'a> Parser<'a> {
     }
 
     fn extract_script_declarations(
+        imports: &mut Vec<ComponentImport>,
+        props: &mut Vec<PropDecl>,
         states: &mut Vec<StateVar>,
         derived: &mut Vec<DerivedVar>,
         script: &ScriptBlock,
@@ -518,6 +524,91 @@ impl<'a> Parser<'a> {
                 continue;
             }
             let line = raw_line.trim();
+
+            // Component imports: `import Card from './Card.zvelte';`
+            if script.lang == ScriptLang::Js {
+                if let Some(after_imp) = line.strip_prefix("import ") {
+                    let clean_imp = after_imp.trim_end_matches(';').trim();
+                    if let Some(from_idx) = clean_imp.find(" from ") {
+                        let name = clean_imp[..from_idx].trim();
+                        let path_raw = clean_imp[from_idx + 6..].trim();
+                        let path = path_raw.trim_matches('\'').trim_matches('"');
+                        if Self::is_valid_ident(name) && path.ends_with(".zvelte") {
+                            if !imports.iter().any(|i| i.name == name) {
+                                imports.push(ComponentImport {
+                                    name: name.to_string(),
+                                    path: path.to_string(),
+                                    line: script.line + line_offset,
+                                });
+                            }
+                            continue;
+                        }
+                    }
+                }
+
+                // Svelte 3/4 props: `export let title = "Untitled";` or `export let title;`
+                if let Some(after_exp) = line.strip_prefix("export let ") {
+                    let clean_prop = after_exp.trim_end_matches(';').trim();
+                    if let Some(eq_idx) = clean_prop.find('=') {
+                        let lhs = clean_prop[..eq_idx].split(':').next().unwrap_or("").trim();
+                        let rhs = clean_prop[eq_idx + 1..].trim();
+                        if Self::is_valid_ident(lhs) && !props.iter().any(|p| p.name == lhs) {
+                            props.push(PropDecl {
+                                name: lhs.to_string(),
+                                default_value: if rhs.is_empty() {
+                                    None
+                                } else {
+                                    Some(rhs.to_string())
+                                },
+                                line: script.line + line_offset,
+                            });
+                        }
+                    } else {
+                        let lhs = clean_prop.split(':').next().unwrap_or("").trim();
+                        if Self::is_valid_ident(lhs) && !props.iter().any(|p| p.name == lhs) {
+                            props.push(PropDecl {
+                                name: lhs.to_string(),
+                                default_value: None,
+                                line: script.line + line_offset,
+                            });
+                        }
+                    }
+                    continue;
+                }
+
+                // Svelte 5 `$props()`: `let { title = "Hi", count = 0 } = $props();`
+                if line.contains("$props()") {
+                    let clean_p = line.trim_end_matches(';').trim();
+                    if let (Some(lb), Some(rb)) = (clean_p.find('{'), clean_p.find('}')) {
+                        if lb < rb {
+                            let inner = &clean_p[lb + 1..rb];
+                            if let Some(items) = Self::split_top_level_comma(inner) {
+                                for item in items {
+                                    if let Some(eq_idx) = item.find('=') {
+                                        let lhs = item[..eq_idx].trim();
+                                        let rhs = item[eq_idx + 1..].trim();
+                                        if Self::is_valid_ident(lhs) && !props.iter().any(|p| p.name == lhs) {
+                                            props.push(PropDecl {
+                                                name: lhs.to_string(),
+                                                default_value: Some(rhs.to_string()),
+                                                line: script.line + line_offset,
+                                            });
+                                        }
+                                    } else if Self::is_valid_ident(item) && !props.iter().any(|p| p.name == item) {
+                                        props.push(PropDecl {
+                                            name: item.to_string(),
+                                            default_value: None,
+                                            line: script.line + line_offset,
+                                        });
+                                    }
+                                }
+                            }
+                            continue;
+                        }
+                    }
+                }
+            }
+
             if line.is_empty()
                 || line.starts_with('#')
                 || line.starts_with("//")
@@ -812,14 +903,30 @@ impl<'a> Parser<'a> {
             false
         };
 
+        let node_type = if tag == "slot" {
+            NodeType::Slot
+        } else {
+            NodeType::Element
+        };
+        let slot_name = if node_type == NodeType::Slot {
+            attributes
+                .iter()
+                .find(|a| a.name == "name")
+                .map(|a| a.value.clone())
+                .unwrap_or_default()
+        } else {
+            String::new()
+        };
+
         if is_self_closing {
             return Ok(Node {
-                node_type: NodeType::Element,
+                node_type,
                 tag,
                 attributes,
                 events,
                 bindings,
                 children: Vec::new(),
+                content: slot_name,
                 line: start_line,
                 ..Default::default()
             });
@@ -832,12 +939,13 @@ impl<'a> Parser<'a> {
             if self.starts_with(&closing_tag) {
                 self.consume_prefix(&closing_tag);
                 return Ok(Node {
-                    node_type: NodeType::Element,
+                    node_type,
                     tag,
                     attributes,
                     events,
                     bindings,
                     children,
+                    content: slot_name,
                     line: start_line,
                     ..Default::default()
                 });

@@ -11,6 +11,7 @@ use zvelte::cli::args::VERSION;
 use zvelte::cli::run;
 use zvelte::cli::scaffold::{create_project, validate_project_name};
 use zvelte::compiler::codegen::{build_project, generate_python_worker};
+use zvelte::compiler::components::{compute_scope_attr, load_component_graph, scope_component_css};
 use zvelte::compiler::js_codegen::JsCodegen;
 use zvelte::compiler::native_compiler::{
     compile_native_library, generate_ctypes_bindings, parse_exported_functions,
@@ -576,6 +577,7 @@ fn test_all_repo_examples_check_and_build() {
         "04-ai-chatbot",
         "05-tailwind-dashboard",
         "06-unocss-showcase",
+        "07-components-slots",
     ];
 
     for ex in examples {
@@ -583,6 +585,17 @@ fn test_all_repo_examples_check_and_build() {
         let tmp = TempDir::new(&format!("ex_{}", ex));
         fs::copy(ex_dir.join("app.toml"), tmp.path().join("app.toml")).unwrap();
         fs::copy(ex_dir.join("app.zvelte"), tmp.path().join("app.zvelte")).unwrap();
+        if ex_dir.join("components").exists() {
+            let dst_comp = tmp.path().join("components");
+            fs::create_dir_all(&dst_comp).unwrap();
+            for entry in fs::read_dir(ex_dir.join("components")).unwrap() {
+                let entry = entry.unwrap();
+                let path = entry.path();
+                if path.is_file() {
+                    fs::copy(&path, dst_comp.join(path.file_name().unwrap())).unwrap();
+                }
+            }
+        }
 
         let dir_str = tmp.path().to_string_lossy().to_string();
         run(&["zvelte".into(), "check".into(), dir_str.clone()])
@@ -609,6 +622,20 @@ fn test_all_repo_examples_check_and_build() {
             assert!(html.contains("[flex]"));
             assert!(html.contains("[bg~=\"slate-950/60\"]"));
             assert!(html.contains(".uno-card"));
+        }
+        if ex == "07-components-slots" {
+            assert_eq!(res.component_count, 4, "expected 4 resolved components");
+            assert!(res.source_map_bytes > 0, "expected generated dist/app.js.map");
+            let html = fs::read_to_string(tmp.path().join("dist/index.html")).unwrap();
+            let js = fs::read_to_string(tmp.path().join("dist/app.js")).unwrap();
+            let map = fs::read_to_string(tmp.path().join("dist/app.js.map")).unwrap();
+            assert!(html.contains("[data-zv-"));
+            assert!(html.contains(".panel-host-highlight {"));
+            assert!(js.contains("function __comp_1("));
+            assert!(js.contains("__slots"));
+            assert!(js.contains("//# sourceMappingURL=app.js.map"));
+            assert!(map.contains("\"version\": 3"));
+            assert!(map.contains("components/CounterCard.zvelte"));
         }
     }
 }
@@ -1264,4 +1291,299 @@ res: string = ""
     assert!(min.html.len() < out.html.len());
     assert!(min.js.len() < out.js.len());
     assert!(min.js.contains("await fetch_msg(\"hi\")"));
+}
+
+
+// =========================================================================
+// 10. Multi-File Components, Props, Slots, Scoped CSS & Source Maps (v0.1.0)
+// =========================================================================
+
+#[test]
+fn test_component_imports_props_and_slots_parsing() {
+    let src = r#"
+<script>
+import Panel from './Panel.zvelte';
+import Badge from "./components/Badge.zvelte";
+export let title = "Dashboard";
+export let requiredVal;
+let { count = 0, tone = "sky" } = $props();
+</script>
+
+<Panel title={title}>
+  <span slot="header">Header Slot</span>
+  <Badge text={tone} />
+  <p>{requiredVal} - {count}</p>
+  <slot />
+  <slot name="footer"><span>Default Footer</span></slot>
+</Panel>
+"#;
+    let comp = parse_component(src).expect("parse component with imports/props/slots");
+    assert_eq!(comp.imports.len(), 2);
+    assert_eq!(comp.imports[0].name, "Panel");
+    assert_eq!(comp.imports[0].path, "./Panel.zvelte");
+    assert_eq!(comp.imports[1].name, "Badge");
+    assert_eq!(comp.imports[1].path, "./components/Badge.zvelte");
+
+    assert_eq!(comp.props.len(), 4);
+    assert_eq!(comp.props[0].name, "title");
+    assert_eq!(comp.props[0].default_value.as_deref(), Some("\"Dashboard\""));
+    assert_eq!(comp.props[1].name, "requiredVal");
+    assert_eq!(comp.props[1].default_value, None);
+    assert_eq!(comp.props[2].name, "count");
+    assert_eq!(comp.props[2].default_value.as_deref(), Some("0"));
+    assert_eq!(comp.props[3].name, "tone");
+    assert_eq!(comp.props[3].default_value.as_deref(), Some("\"sky\""));
+
+    let panel_node = &comp.root_nodes[0];
+    let slots: Vec<_> = panel_node
+        .children
+        .iter()
+        .filter(|n| n.node_type == NodeType::Slot)
+        .collect();
+    assert_eq!(slots.len(), 2);
+    assert_eq!(slots[0].content, "");
+    assert_eq!(slots[1].content, "footer");
+    assert_eq!(slots[1].children.len(), 1);
+
+    // Semantic analysis rejects unknown PascalCase tag without an import
+    let bad_src = "<UnknownWidget title=\"x\" />";
+    let bad_comp = parse_component(bad_src).unwrap();
+    let cfg = parse_app_toml("[app]\nmode = \"python\"\n").unwrap();
+    assert_eq!(
+        analyze(bad_comp, &cfg).unwrap_err(),
+        SemanticError::UnknownComponent("UnknownWidget".to_string())
+    );
+}
+
+#[test]
+fn test_component_graph_loading_transitive_and_cycle_detection() {
+    // 1. Transitive graph deduplication (Root -> Panel -> Badge, and Root -> Badge)
+    let tmp = TempDir::new("comp_graph");
+    fs::create_dir_all(tmp.path().join("components")).unwrap();
+    fs::write(
+        tmp.path().join("components/Badge.zvelte"),
+        "<script>export let label = 'ok';</script><span>{label}</span>",
+    )
+    .unwrap();
+    fs::write(
+        tmp.path().join("components/Panel.zvelte"),
+        "<script>import Badge from './Badge.zvelte';</script><div><Badge label=\"inner\" /><slot /></div>",
+    )
+    .unwrap();
+    fs::write(
+        tmp.path().join("app.zvelte"),
+        "<script>import Panel from './components/Panel.zvelte';\nimport Badge from './components/Badge.zvelte';</script><Panel><Badge label=\"outer\" /></Panel>",
+    )
+    .unwrap();
+
+    let graph = load_component_graph(tmp.path(), "app.zvelte").expect("transitive graph loads");
+    assert_eq!(graph.components.len(), 3, "Badge should be deduplicated once");
+    assert_eq!(graph.watch_paths().len(), 3);
+    assert_eq!(graph.components[0].child_imports.len(), 2);
+
+    // 2. Circular import cycle detection (A -> B -> A)
+    let cyc = TempDir::new("comp_cycle");
+    fs::write(cyc.path().join("app.zvelte"), "<script>import B from './B.zvelte';</script><B />").unwrap();
+    fs::write(cyc.path().join("B.zvelte"), "<script>import A from './app.zvelte';</script><A />").unwrap();
+    let err = load_component_graph(cyc.path(), "app.zvelte").unwrap_err();
+    assert!(err.contains("circular component import detected"), "got: {}", err);
+
+    // 3. Missing imported file returns clear error
+    let miss = TempDir::new("comp_missing");
+    fs::write(miss.path().join("app.zvelte"), "<script>import Ghost from './Ghost.zvelte';</script><Ghost />").unwrap();
+    let miss_err = load_component_graph(miss.path(), "app.zvelte").unwrap_err();
+    assert!(miss_err.contains("imported component not found"), "got: {}", miss_err);
+}
+
+#[test]
+fn test_component_scoped_css_isolation_and_global_opt_out() {
+    let scope_a = compute_scope_attr("components/CardA.zvelte");
+    let scope_b = compute_scope_attr("components/CardB.zvelte");
+    assert_ne!(scope_a, scope_b);
+    assert!(scope_a.starts_with("data-zv-") && scope_a.len() == 14);
+
+    let css = r#"
+:root { --bg: #000; }
+body { margin: 0; }
+* { box-sizing: border-box; }
+.card { border: 1px solid #38bdf8; }
+.btn:hover, .link::before { opacity: 0.85; }
+:global(.dark) .item { color: #fff; }
+@keyframes pulseOpacity { from { opacity: 0.4; } to { opacity: 1; } }
+@media (min-width: 768px) {
+  .card { padding: 1.5rem; }
+}
+"#;
+    let scoped = scope_component_css(css, &scope_a);
+    let attr_sel = format!("[{}]", scope_a);
+
+    // Local classes scoped cleanly (preserving pseudo-elements & pseudo-classes after attribute)
+    assert!(scoped.contains(&format!(".card{} {{", attr_sel)), "scoped:\n{}", scoped);
+    assert!(scoped.contains(&format!(".btn{}:hover", attr_sel)), "scoped:\n{}", scoped);
+    assert!(scoped.contains(&format!(".link{}::before", attr_sel)), "scoped:\n{}", scoped);
+
+    // Global roots and keyframes untouched
+    assert!(scoped.contains(":root {"));
+    assert!(scoped.contains("body {"));
+    assert!(scoped.contains("* {"));
+    assert!(scoped.contains("@keyframes pulseOpacity"));
+    assert!(!scoped.contains(&format!("from{}", attr_sel)));
+
+    // :global(.dark) unwrapped without scope attribute, while trailing .item gets scoped
+    assert!(scoped.contains(&format!(".dark .item{} {{", attr_sel)), "scoped:\n{}", scoped);
+
+    // @media recursively scopes inner rule
+    assert!(scoped.contains("@media (min-width: 768px)"));
+    assert!(scoped.matches(&format!(".card{}", attr_sel)).count() == 2);
+}
+
+#[test]
+fn test_two_way_prop_binding_slots_and_ecmascript_source_map_v3() {
+    let tmp = TempDir::new("sm_bind");
+    fs::create_dir_all(tmp.path().join("components")).unwrap();
+    fs::write(
+        tmp.path().join("app.toml"),
+        "[project]\nname = \"sm-app\"\n\n[app]\nmode = \"python\"\n\n[build]\noutput = \"dist\"\ncache = \".zvelte\"\nsource_maps = true\n",
+    )
+    .unwrap();
+    fs::write(
+        tmp.path().join("components/Stepper.zvelte"),
+        "<script>\nexport let value = 0;\n</script>\n<style>\n.step { color: #38bdf8; }\n</style>\n<div class=\"step\"><button click={value += 1}>{value}</button><slot /></div>\n",
+    )
+    .unwrap();
+    fs::write(
+        tmp.path().join("app.zvelte"),
+        "<script>\nimport Stepper from './components/Stepper.zvelte';\nlet parentVal = 5;\n</script>\n<style>\n.step { color: #f43f5e; }\n</style>\n<Stepper bind:value={parentVal}><span>Slotted Content</span></Stepper>\n<p>{parentVal}</p>\n",
+    )
+    .unwrap();
+
+    let res = build_project(tmp.path(), "dist").expect("build with source maps");
+    assert_eq!(res.component_count, 2);
+    assert!(res.source_map_bytes > 0);
+
+    let js = fs::read_to_string(tmp.path().join("dist/app.js")).unwrap();
+    let html = fs::read_to_string(tmp.path().join("dist/index.html")).unwrap();
+    let map = fs::read_to_string(tmp.path().join("dist/app.js.map")).unwrap();
+
+    // Two-way bindings, child factory, slot helper, cleanup hook, and sourceMappingURL
+    assert!(js.contains("function __comp_1("));
+    assert!(js.contains("__syncing_props"));
+    assert!(js.contains("__bindings"));
+    assert!(js.contains("__slots"));
+    assert!(js.contains("__clear_scope"));
+    assert!(js.contains("//# sourceMappingURL=app.js.map"));
+
+    // Both parent and child .step rules get distinct scope attributes in HTML
+    let root_scope = compute_scope_attr("app.zvelte");
+    let child_scope = compute_scope_attr("components/Stepper.zvelte");
+    assert_ne!(root_scope, child_scope);
+    assert!(html.contains(&format!(".step[{}]", root_scope)));
+    assert!(html.contains(&format!(".step[{}]", child_scope)));
+
+    // Source Map v3 JSON fields & multi-file source list
+    assert!(map.contains("\"version\": 3"));
+    assert!(map.contains("\"file\": \"app.js\""));
+    assert!(map.contains("\"sources\": [\"app.zvelte\", \"components/Stepper.zvelte\"]"));
+    assert!(map.contains("\"sourcesContent\": ["));
+    assert!(map.contains("\"mappings\": \""));
+
+    // source_maps = false suppresses dist/app.js.map and sourceMappingURL
+    fs::write(
+        tmp.path().join("app.toml"),
+        "[project]\nname = \"sm-app\"\n\n[app]\nmode = \"python\"\n\n[build]\noutput = \"dist\"\ncache = \".zvelte\"\nsource_maps = false\n",
+    )
+    .unwrap();
+    let res_no_map = build_project(tmp.path(), "dist").expect("build without source maps");
+    assert_eq!(res_no_map.source_map_bytes, 0);
+    assert!(!tmp.path().join("dist/app.js.map").exists());
+    let js_no_map = fs::read_to_string(tmp.path().join("dist/app.js")).unwrap();
+    assert!(!js_no_map.contains("sourceMappingURL"));
+}
+
+#[test]
+fn test_devserver_serves_source_map_and_watches_child_component() {
+    let tmp = TempDir::new("dev_comp_watch");
+    fs::create_dir_all(tmp.path().join("components")).unwrap();
+    fs::write(
+        tmp.path().join("app.toml"),
+        "[project]\nname = \"watch-comp\"\n\n[app]\nmode = \"python\"\n\n[build]\noutput = \"dist\"\ncache = \".zvelte\"\nsource_maps = true\n",
+    )
+    .unwrap();
+    fs::write(
+        tmp.path().join("components/Tile.zvelte"),
+        "<script>export let label = 'TileV1';</script><div>{label}:TileBodyV1</div>",
+    )
+    .unwrap();
+    fs::write(
+        tmp.path().join("app.zvelte"),
+        "<script>import Tile from './components/Tile.zvelte';</script><Tile label=\"Demo\" />",
+    )
+    .unwrap();
+
+    let probe = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = probe.local_addr().unwrap().port();
+    drop(probe);
+
+    let proj_clone = tmp.path().to_path_buf();
+    let handle = thread::spawn(move || {
+        let mut srv = DevServer::new(&proj_clone, "127.0.0.1", port).expect("bind server");
+        srv.serve(Some(4)).expect("serve 4 requests");
+    });
+
+    let mut connected = None;
+    for _ in 0..50 {
+        if let Ok(s) = TcpStream::connect(format!("127.0.0.1:{}", port)) {
+            connected = Some(s);
+            break;
+        }
+        thread::sleep(Duration::from_millis(20));
+    }
+
+    // 1. Initial version == 1
+    {
+        let mut s = connected.expect("connect to dev server");
+        s.write_all(b"GET /__zvelte_version HTTP/1.1\r\nHost: localhost\r\n\r\n").unwrap();
+        let mut resp = String::new();
+        s.read_to_string(&mut resp).unwrap();
+        assert!(resp.trim_end().ends_with("1"), "got: {}", resp);
+    }
+
+    // 2. GET /app.js.map serves valid v3 source map JSON
+    {
+        let mut s = TcpStream::connect(format!("127.0.0.1:{}", port)).unwrap();
+        s.write_all(b"GET /app.js.map HTTP/1.1\r\nHost: localhost\r\n\r\n").unwrap();
+        let mut resp = String::new();
+        s.read_to_string(&mut resp).unwrap();
+        assert!(resp.starts_with("HTTP/1.1 200 OK"), "got: {}", resp);
+        assert!(resp.contains("\"version\": 3"));
+        assert!(resp.contains("components/Tile.zvelte"));
+    }
+
+    // 3. Edit imported child Tile.zvelte -> triggers multi-file hot rebuild
+    thread::sleep(Duration::from_millis(50));
+    fs::write(
+        tmp.path().join("components/Tile.zvelte"),
+        "<script>export let label = 'TileV2';</script><div>{label}:TileBodyV2</div>",
+    )
+    .unwrap();
+    thread::sleep(Duration::from_millis(300));
+
+    {
+        let mut s = TcpStream::connect(format!("127.0.0.1:{}", port)).unwrap();
+        s.write_all(b"GET /__zvelte_version HTTP/1.1\r\nHost: localhost\r\n\r\n").unwrap();
+        let mut resp = String::new();
+        s.read_to_string(&mut resp).unwrap();
+        assert!(resp.trim_end().ends_with("2"), "expected version 2 after child edit, got: {}", resp);
+    }
+
+    // 4. GET /app.js reflects rebuilt child component text
+    {
+        let mut s = TcpStream::connect(format!("127.0.0.1:{}", port)).unwrap();
+        s.write_all(b"GET /app.js HTTP/1.1\r\nHost: localhost\r\n\r\n").unwrap();
+        let mut resp = String::new();
+        s.read_to_string(&mut resp).unwrap();
+        assert!(resp.contains("TileBodyV2"), "expected rebuilt child markup in /app.js");
+    }
+
+    handle.join().expect("server thread finishes after 4 requests");
 }

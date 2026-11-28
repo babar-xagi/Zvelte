@@ -17,6 +17,7 @@ pub struct DevServer {
     python_child: Option<Child>,
     python_executable: String,
     entry_file: String,
+    watch_paths: Vec<PathBuf>,
     hot_reload: bool,
     build_version: u64,
 }
@@ -72,7 +73,8 @@ impl DevServer {
             listener,
             python_child: None,
             python_executable,
-            entry_file,
+            entry_file: entry_file.clone(),
+            watch_paths: vec![project_dir.join(&entry_file)],
             hot_reload,
             build_version: 1,
         })
@@ -120,19 +122,25 @@ impl DevServer {
         }
     }
 
-    fn read_mtimes(&self) -> (Option<SystemTime>, Option<SystemTime>) {
-        let toml_mtime = std::fs::metadata(self.project_dir.join("app.toml"))
-            .and_then(|m| m.modified())
-            .ok();
-        let entry_mtime = std::fs::metadata(self.project_dir.join(&self.entry_file))
-            .and_then(|m| m.modified())
-            .ok();
-        (toml_mtime, entry_mtime)
+    fn read_mtimes(&self) -> Vec<(PathBuf, Option<SystemTime>)> {
+        let mut out = Vec::with_capacity(self.watch_paths.len() + 1);
+        let toml_path = self.project_dir.join("app.toml");
+        out.push((
+            toml_path.clone(),
+            std::fs::metadata(&toml_path).and_then(|m| m.modified()).ok(),
+        ));
+        for wp in &self.watch_paths {
+            out.push((
+                wp.clone(),
+                std::fs::metadata(wp).and_then(|m| m.modified()).ok(),
+            ));
+        }
+        out
     }
 
     fn check_and_reload(
         &mut self,
-        last_mtimes: &mut (Option<SystemTime>, Option<SystemTime>),
+        last_mtimes: &mut Vec<(PathBuf, Option<SystemTime>)>,
     ) {
         let current = self.read_mtimes();
         if current == *last_mtimes {
@@ -153,7 +161,11 @@ impl DevServer {
         }
 
         match build_project(&self.project_dir, ".zvelte/dev") {
-            Ok(_) => {
+            Ok(res) => {
+                if !res.watch_paths.is_empty() {
+                    self.watch_paths = res.watch_paths;
+                    *last_mtimes = self.read_mtimes();
+                }
                 self.build_version += 1;
                 self.stop_worker();
                 self.python_child = self.spawn_worker();
@@ -169,8 +181,11 @@ impl DevServer {
     }
 
     pub fn serve(&mut self, max_requests: Option<usize>) -> Result<(), String> {
-        // 1. Initial build to .zvelte/dev
-        let _ = build_project(&self.project_dir, ".zvelte/dev")?;
+        // 1. Initial build to .zvelte/dev (also discovers transitive component watch paths)
+        let init_res = build_project(&self.project_dir, ".zvelte/dev")?;
+        if !init_res.watch_paths.is_empty() {
+            self.watch_paths = init_res.watch_paths;
+        }
 
         // 2. Spawn supervised Python worker if worker.py exists
         self.python_child = self.spawn_worker();
@@ -395,6 +410,19 @@ impl DevServer {
                 stream.write_all(&content).map_err(|e| e.to_string())?;
             } else {
                 stream.write_all(b"HTTP/1.1 500 Internal Error\r\n\r\n").map_err(|e| e.to_string())?;
+            }
+        } else if path == "/app.js.map" {
+            let map_path = dev_dir.join("app.js.map");
+            if let Ok(content) = std::fs::read(&map_path) {
+                let header = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nCache-Control: no-store\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    content.len()
+                );
+                stream.write_all(header.as_bytes()).map_err(|e| e.to_string())?;
+                stream.write_all(&content).map_err(|e| e.to_string())?;
+            } else {
+                let not_found = "HTTP/1.1 404 Not Found\r\nContent-Type: text/plain\r\nContent-Length: 9\r\nConnection: close\r\n\r\nNot Found";
+                stream.write_all(not_found.as_bytes()).map_err(|e| e.to_string())?;
             }
         } else {
             let not_found = "HTTP/1.1 404 Not Found\r\nContent-Type: text/plain\r\nContent-Length: 9\r\nConnection: close\r\n\r\nNot Found";

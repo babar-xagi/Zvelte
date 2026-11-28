@@ -7,18 +7,21 @@
 [![Python 3.10+](https://img.shields.io/badge/Language-Python%203.10+-blue.svg)](https://www.python.org/)
 [![Tailwind CSS](https://img.shields.io/badge/Styling-Tailwind%20%2B%20UnoCSS-38bdf8.svg)](https://unocss.dev/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
-[![Release: v0.0.9](https://img.shields.io/badge/Release-v0.0.9-brightgreen.svg)](https://github.com/babar-xagi/Zvelte/releases/tag/v0.0.9)
+[![Release: v0.1.0](https://img.shields.io/badge/Release-v0.1.0-brightgreen.svg)](https://github.com/babar-xagi/Zvelte/releases/tag/v0.1.0)
 
 ---
 
 ## 🌟 Highlights
 
 - 🐍 **Developed for Python:** Write Python backend functions, AI pipelines, database queries, and data processing directly inside your component (`<script lang="python">`).
-- 🎨 **Full Built-In Tailwind CSS & UnoCSS (Zero Node.js):** Use standard Tailwind utility classes OR full UnoCSS workflows — **Attributify Mode** (`<div flex items-center bg="slate-900 hover:slate-800" p="x-4 y-2">`), **Nested Variant Groups** (`hover:(bg-sky-500 text-white)`), **`[unocss.shortcuts]`** in `app.toml`, preset-uno shorthands (`c-*`, `op-*`, `fw-*`, `rd*`, `pa-*`, `lt-md:*`, `hocus:*`, `p-6!`), and CSS `--at-apply:` / `@screen` / `theme()` — compiled in milliseconds purely by Rust with zero `npm` or `node_modules`.
-- ⚡ **Powered by Rust:** The compiler, parser, bundler, and development server are written 100% in Rust (`std`-only) for ~3–5ms builds, ~699 KB release binaries, and memory safety.
+- 🧩 **Multi-File Components, Props & `<slot />`:** Compose reusable `.zvelte` components (`import Panel from './components/Panel.zvelte'`), Svelte 3/4 `export let` and Svelte 5 `$props()`, two-way `<Card bind:count={parentVar} />` bindings, and default/named `<slot>` composition with fallback content.
+- 🎯 **Component-Scoped CSS & Shared Utilities:** `<style>` rules are automatically isolated per component with deterministic `[data-zv-*]` attributes and `:global(...)` opt-out, while zero-dependency Tailwind CSS & UnoCSS utility/attributify styles remain shared across the component graph.
+- 🗺️ **ECMA-426 v3 Source Maps (`[build] source_maps = true`):** Emits Base64 VLQ `dist/app.js.map` (`//# sourceMappingURL=app.js.map`) and dev endpoint `/app.js.map` mapping generated JS back to every imported `.zvelte` file.
+- 🎨 **Full Built-In Tailwind CSS & UnoCSS (Zero Node.js):** Use standard Tailwind utility classes OR full UnoCSS workflows — **Attributify Mode** (`<div flex items-center bg="slate-900 hover:slate-800" p="x-4 y-2">`), **Nested Variant Groups** (`hover:(bg-sky-500 text-white)`), **`[unocss.shortcuts]`** in `app.toml`, preset-uno shorthands (`c-*`, `op-*`, `fw-*`, `rd*`, `pa-*`, `lt-md:*`, `hocus:*`, `p-6!`), and CSS `--at-apply:` / `@screen` / `theme()` — compiled purely by Rust with zero `npm` or `node_modules`.
+- ⚡ **Powered by Rust:** The compiler, component graph resolver, bundler, and development server are written 100% in Rust (`std`-only) for ~5–13ms builds, ~753 KB release binaries, and memory safety.
 - 🎯 **Svelte-Style Fine-Grained Reactivity:** Zero Virtual DOM overhead. Supports `$:` reactive derived declarations, client `<script>` state compilation, `on:event|preventDefault` / `onclick` / `click` handlers, `{#if}` / `{:else if}`, `{#each items as item, idx}`, and two-way bindings (`bind:value` / `bind:checked`) with hierarchical scope cleanup (`__clear_scope`).
-- 🐍 **Async Python RPC Bridge:** Call `def` and `async def` Python functions directly inside reactive markup (`{fn(...)}`) or events (`click={res = py_fn()}`), automatically awaited in client JS and executed inside CPython `worker.py`.
-- 🔥 **Live Hot Reload Dev Server:** Built-in HTTP server (`zvelte dev`) with automatic port fallback, `hot_reload` file watching for `app.toml` and `.zvelte`, and supervised CPython worker restarts.
+- 🐍 **Async Python RPC Bridge:** Call `def` and `async def` Python functions directly inside reactive markup (`{fn(...)}`) or events (`click={res = py_fn()}`), automatically awaited in client JS and executed across the component graph inside CPython `worker.py`.
+- 🔥 **Live Hot Reload Dev Server:** Built-in HTTP server (`zvelte dev`) with automatic port fallback, transitive `hot_reload` file watching for `app.toml` + entry and imported `.zvelte` files, `/app.js.map` serving, and supervised CPython worker restarts.
 - 📁 **Deterministic Two-File Scaffold:** `zvelte new my-app` generates **strictly** `app.toml` and `app.zvelte`. Zero configuration noise, no `package.json`, no webpack, no `node_modules`.
 - 🛡️ **Secure by Design:** Only safe JSON-compatible literals auto-sync to client reactive state; Python environment lookups (`os.getenv(...)`), API keys, and server secrets remain strictly inside the Python worker process.
 
@@ -83,7 +86,7 @@ is_loading: bool = false
 - ⚙️ **[Configuration Reference](docs/CONFIGURATION.md):** Complete `app.toml` reference.
 - 🛠️ **[CLI Reference Manual](docs/CLI_REFERENCE.md):** `new`, `check`, `build`, `dev`, and `clean`.
 - ⚡ **[Benchmarks](docs/BENCHMARKS.md)** & **[Zig vs Rust Comparison](comparison.md):** Measured timings and binary sizes.
-- 🗺️ **[Roadmap](ROADMAP.md)** & **[Changelog](CHANGELOG.md):** What's done, what's remaining (`v0.1.0+`), and release notes.
+- 🗺️ **[Roadmap](ROADMAP.md)** & **[Changelog](CHANGELOG.md):** What's done, what's remaining (`v0.2.0+`), and release notes.
 
 ---
 
@@ -97,6 +100,7 @@ Browse working example applications in [`examples/`](examples/):
 - 🤖 **[04-ai-chatbot](examples/04-ai-chatbot/):** Full AI chatbot supporting Google Gemini & OpenAI GPT-4o with zero pip dependencies.
 - 🎨 **[05-tailwind-dashboard](examples/05-tailwind-dashboard/):** Responsive Tailwind CSS + dark mode dashboard with `@apply`, gradients, dynamic classes, and live Python analytics RPC.
 - ⚡ **[06-unocss-showcase](examples/06-unocss-showcase/):** Full UnoCSS playground featuring Attributify Mode, nested variant groups, TOML `[unocss.shortcuts]`, `--at-apply:`, `@screen`, `theme()`, and Python RPC.
+- 🧩 **[07-components-slots](examples/07-components-slots/):** Multi-file `.zvelte` imports, `export let` + `$props()`, two-way `bind:count`, default & named `<slot>`s with fallbacks, scoped CSS (`[data-zv-*]`, `:global(...)`), ECMA-426 v3 source maps, and Python RPC.
 
 ---
 
@@ -132,7 +136,7 @@ zvelte dev
 
 # 3. Compile for production
 zvelte build
-# Emits optimized dist/index.html, dist/app.js, and dist/worker.py
+# Emits optimized dist/index.html, dist/app.js, dist/app.js.map, and dist/worker.py
 ```
 
 ---
@@ -198,11 +202,11 @@ flowchart TD
 
     subgraph Compiler["Zvelte Compiler Engine (Rust Std-Only Core)"]
         CFG["TOML Parser (toml_parser.rs)"]
-        PARSER["SFC Parser (parser.rs)"]
+        PARSER["SFC Parser & Component Graph (parser.rs / components.rs)"]
         SEM["Semantic Analyzer (analyzer.rs)"]
-        STYLE["Tailwind + UnoCSS Engine (tailwind.rs / unocss.rs)"]
-        PYGEN["Python Worker Gen (codegen.rs)"]
-        JSGEN["Scoped Fine-Grained DOM Codegen (js_codegen.rs)"]
+        STYLE["Scoped CSS + Tailwind + UnoCSS (components.rs / tailwind.rs / unocss.rs)"]
+        PYGEN["Merged Python Worker Gen (codegen.rs)"]
+        JSGEN["Multi-Component DOM & Source Map Codegen (js_codegen.rs)"]
     end
 
     subgraph Runtime["Execution Backends"]

@@ -12,6 +12,7 @@ pub enum SemanticError {
     UnknownStateInBinding(String),
     UnknownCollectionInEach(String),
     UnknownStateInExpression(String),
+    UnknownComponent(String),
 }
 
 impl std::fmt::Display for SemanticError {
@@ -40,6 +41,9 @@ impl std::fmt::Display for SemanticError {
             }
             SemanticError::UnknownStateInExpression(id) => {
                 write!(f, "unknown state variable or function in template expression: '{}'", id)
+            }
+            SemanticError::UnknownComponent(name) => {
+                write!(f, "component '<{}>' is not imported", name)
             }
         }
     }
@@ -193,6 +197,15 @@ fn extract_script_functions(script: &ScriptBlock, funcs: &mut HashSet<String>) {
 }
 
 pub fn analyze(comp: Component, cfg: &AppConfig) -> Result<SemanticModel, SemanticError> {
+    let empty_imports = HashSet::new();
+    analyze_with_imports(comp, cfg, &empty_imports)
+}
+
+pub fn analyze_with_imports(
+    comp: Component,
+    cfg: &AppConfig,
+    imported_components: &HashSet<String>,
+) -> Result<SemanticModel, SemanticError> {
     // 1. Validate script blocks against mode
     for script in &comp.scripts {
         match cfg.app.mode {
@@ -210,7 +223,7 @@ pub fn analyze(comp: Component, cfg: &AppConfig) -> Result<SemanticModel, Semant
         }
     }
 
-    // 2. Build state symbol table
+    // 2. Build state + props symbol table
     let mut state_map = HashMap::new();
     for state in &comp.states {
         if state_map.contains_key(&state.name) {
@@ -241,13 +254,27 @@ pub fn analyze(comp: Component, cfg: &AppConfig) -> Result<SemanticModel, Semant
         state_map.insert(state.name.clone(), state.clone());
     }
 
+    for prop in &comp.props {
+        state_map.entry(prop.name.clone()).or_insert(StateVar {
+            name: prop.name.clone(),
+            type_name: "any".to_string(),
+            initial_value: prop.default_value.clone().unwrap_or_else(|| "undefined".to_string()),
+            line: prop.line,
+        });
+    }
+
     // 3. Extract declared functions & top-level JS client helpers from scripts
     let mut func_set = HashSet::new();
     for script in &comp.scripts {
         extract_script_functions(script, &mut func_set);
     }
 
-    // Also include `$:` reactive derived variables as readable symbols and validate their expressions
+    // Also include imported component symbols and `$:` reactive derived variables
+    let mut known_imports: HashSet<String> = imported_components.clone();
+    for imp in &comp.imports {
+        known_imports.insert(imp.name.clone());
+    }
+
     let mut scope_vars = HashSet::new();
     for der in &comp.derived {
         validate_expr_identifiers(&der.expression, &state_map, &func_set, &scope_vars, true)?;
@@ -260,7 +287,7 @@ pub fn analyze(comp: Component, cfg: &AppConfig) -> Result<SemanticModel, Semant
     }
 
     // 4. Validate events, bindings, conditions, each blocks, and template expressions
-    validate_nodes(&comp.root_nodes, &state_map, &func_set, &mut scope_vars)?;
+    validate_nodes(&comp.root_nodes, &state_map, &func_set, &known_imports, &mut scope_vars)?;
 
     Ok(SemanticModel {
         component: comp,
@@ -273,9 +300,16 @@ fn validate_nodes(
     nodes: &[Node],
     states: &HashMap<String, StateVar>,
     funcs: &HashSet<String>,
+    imports: &HashSet<String>,
     scope_vars: &mut HashSet<String>,
 ) -> Result<(), SemanticError> {
     for node in nodes {
+        let is_component_tag = node.node_type == NodeType::Element
+            && node.tag.chars().next().is_some_and(|c| c.is_ascii_uppercase());
+        if is_component_tag && !imports.contains(&node.tag) {
+            return Err(SemanticError::UnknownComponent(node.tag.clone()));
+        }
+
         // Validate dynamic attribute `{expr}` bindings
         for attr in &node.attributes {
             if attr.value.starts_with('{') && attr.value.ends_with('}') && attr.value.len() >= 2 {
@@ -325,9 +359,9 @@ fn validate_nodes(
         }
 
         // Recurse children
-        validate_nodes(&node.children, states, funcs, scope_vars)?;
-        validate_nodes(&node.consequent, states, funcs, scope_vars)?;
-        validate_nodes(&node.alternate, states, funcs, scope_vars)?;
+        validate_nodes(&node.children, states, funcs, imports, scope_vars)?;
+        validate_nodes(&node.consequent, states, funcs, imports, scope_vars)?;
+        validate_nodes(&node.alternate, states, funcs, imports, scope_vars)?;
 
         for (local_name, was_present) in pushed_locals {
             if !was_present {

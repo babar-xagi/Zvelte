@@ -1,12 +1,13 @@
+use std::collections::HashSet;
 use std::path::Path;
 use crate::cli::scaffold;
 use crate::config::toml_parser::parse_app_toml;
-use crate::source::parser::parse_component;
-use crate::semantic::analyzer::analyze;
+use crate::semantic::analyzer::analyze_with_imports;
 use crate::compiler::codegen::build_project;
+use crate::compiler::components::load_component_graph;
 use crate::devserver::server::DevServer;
 
-pub const VERSION: &str = "0.0.9";
+pub const VERSION: &str = "0.1.0";
 
 pub fn run(args: &[String]) -> Result<(), String> {
     if args.len() < 2 {
@@ -51,23 +52,22 @@ pub fn run(args: &[String]) -> Result<(), String> {
             let cfg = parse_app_toml(&toml_source)
                 .map_err(|e| format!("invalid configuration in app.toml: {}", e))?;
 
-            let zvelte_path = proj_dir.join(&cfg.project.entry);
-            let zvelte_source = std::fs::read_to_string(&zvelte_path)
-                .map_err(|e| format!("failed to read {}: {}", cfg.project.entry, e))?;
+            let graph = load_component_graph(proj_dir, &cfg.project.entry)?;
+            for loaded in &graph.components {
+                let import_set: HashSet<String> = loaded.child_imports.keys().cloned().collect();
+                let _ = analyze_with_imports(loaded.component.clone(), &cfg, &import_set)
+                    .map_err(|e| format!("semantic error in {}: {}", loaded.rel_path, e))?;
+            }
 
-            let comp = parse_component(&zvelte_source)
-                .map_err(|e| format!("parse error in {}: {}", cfg.project.entry, e))?;
-
-            let _ = analyze(comp.clone(), &cfg)
-                .map_err(|e| format!("semantic error: {}", e))?;
-
+            let root = &graph.components[0].component;
             println!(
-                "\x1b[32m✔\x1b[0m Check passed: '{}' (mode: {}, renderer: {}, {} state vars, {} scripts)",
+                "\x1b[32m✔\x1b[0m Check passed: '{}' (mode: {}, renderer: {}, {} state vars, {} scripts, {} components)",
                 cfg.project.name,
                 cfg.app.mode.as_str(),
                 cfg.app.renderer.as_str(),
-                comp.states.len(),
-                comp.scripts.len()
+                root.states.len(),
+                root.scripts.len(),
+                graph.components.len()
             );
             Ok(())
         }
@@ -106,9 +106,12 @@ pub fn run(args: &[String]) -> Result<(), String> {
                 ),
                 _ => println!("  ├── index.html ({} bytes)", res.html_bytes),
             }
-            println!("  └── app.js ({} bytes)", res.js_bytes);
+            let mut trailing: Vec<String> = Vec::new();
+            if res.source_map_bytes > 0 {
+                trailing.push(format!("app.js.map ({} bytes) [Source Map v3]", res.source_map_bytes));
+            }
             if res.worker_bytes > 0 {
-                println!("  ├── worker.py ({} bytes) [Python Server RPC]", res.worker_bytes);
+                trailing.push(format!("worker.py ({} bytes) [Python Server RPC]", res.worker_bytes));
             }
             if res.native_bytes > 0 {
                 let lib_name = if cfg!(target_os = "windows") {
@@ -118,7 +121,13 @@ pub fn run(args: &[String]) -> Result<(), String> {
                 } else {
                     "libnative.so"
                 };
-                println!("  └── {} ({} bytes) [Rust Native C-ABI cdylib]", lib_name, res.native_bytes);
+                trailing.push(format!("{} ({} bytes) [Rust Native C-ABI cdylib]", lib_name, res.native_bytes));
+            }
+            let js_branch = if trailing.is_empty() { "└──" } else { "├──" };
+            println!("  {} app.js ({} bytes)", js_branch, res.js_bytes);
+            for (idx, line) in trailing.iter().enumerate() {
+                let branch = if idx + 1 == trailing.len() { "└──" } else { "├──" };
+                println!("  {} {}", branch, line);
             }
             Ok(())
         }

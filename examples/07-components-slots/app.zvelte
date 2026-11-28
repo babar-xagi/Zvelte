@@ -1,0 +1,63 @@
+<script>
+import Panel from './components/Panel.zvelte';
+import CounterCard from './components/CounterCard.zvelte';
+import Badge from './components/Badge.zvelte';
+let totalCount = 3;
+let showSecondary = true;
+let serverSummary = "Click Sync to run Python RPC";
+$: doubledTotal = totalCount * 2;
+function addFromParent() {
+  totalCount += 5;
+}
+</script>
+
+<script lang="python" context="server">
+def summarize_workspace(count, show_secondary):
+    mode = "multi-panel" if show_secondary else "compact"
+    return f"Python RPC synced: count={count}, layout={mode}"
+</script>
+
+<style>
+body {
+  background: #020617;
+  color: #f8fafc;
+  font-family: system-ui, -apple-system, sans-serif;
+  margin: 0;
+  padding: 2rem;
+}
+.card-box {
+  border: 2px dashed #f43f5e;
+  border-radius: 0.75rem;
+}
+</style>
+
+<main class="max-w-3xl mx-auto space-y-6">
+  <div flex items-center justify-between>
+    <div>
+      <h1 class="text-2xl font-bold text-slate-100">Zvelte Component Composition</h1>
+      <p class="text-sm text-slate-400">Parent totalCount={totalCount} (x2 = {doubledTotal})</p>
+    </div>
+    <Badge text="v0.1.0" tone="sky" />
+  </div>
+
+  <Panel title="Synchronized Modules" status="Live">
+    <span slot="header" class="text-xs text-sky-400 font-medium">Custom Header Slot</span>
+
+    <CounterCard bind:count={totalCount} label="Bound Primary Counter" step={2} />
+
+    {#if showSecondary}
+      <CounterCard label="Independent Secondary" count={10} step={1} />
+    {/if}
+
+    <div class="card-box p-3 text-xs text-rose-300">
+      Parent-scoped .card-box (dashed rose) stays isolated from CounterCard .card-box (solid sky).
+    </div>
+
+    <div class="flex flex-wrap gap-2 pt-2">
+      <button class="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-500 cursor-pointer" click={addFromParent}>Parent +5</button>
+      <button class="px-3 py-1.5 rounded-lg bg-slate-800 text-slate-200 text-xs hover:bg-slate-700 cursor-pointer" click={showSecondary = !showSecondary}>Toggle Secondary</button>
+      <button class="px-3 py-1.5 rounded-lg bg-indigo-600 text-white text-xs font-semibold hover:bg-indigo-500 cursor-pointer" click={serverSummary = await summarize_workspace(totalCount, showSecondary)}>Sync Python RPC</button>
+    </div>
+    <p class="text-xs text-emerald-300">{serverSummary}</p>
+  </Panel>
+</main>

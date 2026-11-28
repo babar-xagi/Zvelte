@@ -1,0 +1,45 @@
+<script>
+import Badge from './Badge.zvelte';
+export let title = "Component Panel";
+export let status = "Ready";
+</script>
+
+<style>
+.panel-shell {
+  background: rgba(15, 23, 42, 0.72);
+  border: 1px solid rgba(51, 65, 85, 0.9);
+  border-radius: 1rem;
+  transition: border-color 0.2s ease;
+}
+.panel-shell:hover {
+  border-color: #38bdf8;
+}
+:global(.panel-host-highlight) {
+  box-shadow: 0 0 24px rgba(56, 189, 248, 0.14);
+}
+@media (min-width: 768px) {
+  .panel-shell {
+    padding: 1.5rem;
+  }
+}
+</style>
+
+<section class="panel-shell panel-host-highlight p-4 space-y-4">
+  <header flex items-center justify-between gap-3 border-b border-slate-800 pb-3>
+    <div class="flex items-center gap-2">
+      <h2 class="text-lg font-bold text-slate-100">{title}</h2>
+      <Badge text={status} tone="emerald" />
+    </div>
+    <div>
+      <slot name="header"><span class="text-xs text-slate-400">Default Header</span></slot>
+    </div>
+  </header>
+
+  <div class="space-y-3">
+    <slot><p class="text-sm text-slate-400">No children provided to Panel slot.</p></slot>
+  </div>
+
+  <footer class="pt-3 border-t border-slate-800 text-xs text-slate-400">
+    <slot name="footer"><span>Default footer slot fallback</span></slot>
+  </footer>
+</section>
