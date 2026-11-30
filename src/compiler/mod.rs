@@ -1,4 +1,5 @@
 pub mod native_compiler;
+pub mod wasm_compiler;
 pub mod js_codegen;
 pub mod tailwind;
 pub mod unocss;

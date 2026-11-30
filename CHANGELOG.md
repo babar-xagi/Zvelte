@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.2.0] - 2026-11-30
+
+### 🔥 `{@html}`, `{#await}`, Lifecycle Hooks, `transition:*`, Python SSE & `wasm32`
+- **Async Control Flow (`{#await}`) ([parser.rs](src/source/parser.rs), [analyzer.rs](src/semantic/analyzer.rs), [js_codegen.rs](src/compiler/js_codegen.rs)):** Added full `{#await expr}...{:then val}...{:catch err}{/await}` and shorthand `{#await expr then val}{/await}` parsing, scoped semantic checking for `then`/`catch` bindings, stale-promise cancellation tokens, and recursive template child parsing across all block types.
+- **Sanitized Raw HTML (`{@html}`) & XSS Hardening:** Added `{@html expr}` DOM rendering wrapped in runtime `__sanitizeHtml(...)` (stripping `<script>`, `<iframe>`, `<object>`, `<embed>`, inline `on*=` attributes, and dangerous protocols), plus compile-time and runtime `__safeUrl(...)` filtering on `href`, `src`, `action`, and `formaction` attributes (`#blocked`).
+- **Lifecycle Hooks, Effects, Actions & Transitions:** Implemented `onMount` (with returned cleanup function execution), `onDestroy`, `$effect(...)`, statement-level `$: { ... }` effect blocks, element actions `use:action[={param}]` (`update` / `destroy`), and built-in `transition:fade|fly|scale|slide` (`in:*`, `out:*`) backed by WAAPI `el.animate(...)` and CSS fallbacks.
+- **Python Generator SSE Streaming ([codegen.rs](src/compiler/codegen.rs), [server.rs](src/devserver/server.rs)):** Added `POST /api/rpc/stream` (`text/event-stream`) flushing Python sync/async generator yields (`yield`) line-by-line from `worker.py`, plus client `<fn>_stream(...args, onChunk)` helpers automatically awaited inside DOM events.
+- **WebAssembly (`wasm32`) Compiler ([wasm_compiler.rs](src/compiler/wasm_compiler.rs)):** Added zero-dependency `.wasm` binary emission (supporting `i32`/`i64`/`f32`/`f64`, recursion, `while` loops, conditionals, casts, and intra-module calls) alongside automatic `rustc --target wasm32-unknown-unknown` detection, emitting `dist/app.wasm`, browser `WebAssembly` JS wrappers, and `GET /app.wasm` in `DevServer`.
+- **Content-Hashed Assets & Showcase Example:** Added `[build] asset_hashing = true` emitting `app.<8hex>.js` + `.js.map` with automatic `<script src>` rewriting and stale asset cleanup, added [`examples/08-v020-showcase`](examples/08-v020-showcase/), and expanded the suite to **41 passing tests** (`2` unit + `39` integration) plus live Bun WebAssembly/SSE DOM checks.
+
+---
+
 ## [0.1.0] - 2026-11-28
 
 ### 🧩 Multi-File Components, Props, Slots, Scoped CSS & ECMA-426 v3 Source Maps

@@ -305,6 +305,74 @@ impl DevServer {
             return Ok(());
         }
 
+        // Python SSE Streaming RPC Bridge (`POST /api/rpc/stream`)
+        if req_str.starts_with("POST /api/rpc/stream") {
+            if self.python_child.is_none() {
+                let err_body = r#"{"error": "Python server worker is not running"}"#;
+                let header = format!(
+                    "HTTP/1.1 503 Service Unavailable\r\nContent-Type: application/json\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    err_body.len()
+                );
+                stream.write_all(header.as_bytes()).map_err(|e| e.to_string())?;
+                stream.write_all(err_body.as_bytes()).map_err(|e| e.to_string())?;
+                return Ok(());
+            }
+
+            let body_start = if let Some(idx) = req_str.find("\r\n\r\n") {
+                idx + 4
+            } else if let Some(idx) = req_str.find("\n\n") {
+                idx + 2
+            } else {
+                req_str.len()
+            };
+            let req_body = req_str[body_start..].trim();
+            let payload_with_stream = if req_body.contains("\"stream\"") {
+                req_body.to_string()
+            } else if let Some(rest) = req_body.strip_prefix('{') {
+                format!("{{\"stream\": true, {}", rest)
+            } else {
+                r#"{"stream": true}"#.to_string()
+            };
+
+            let child = self.python_child.as_mut().unwrap();
+            if let Some(stdin) = child.stdin.as_mut() {
+                stdin.write_all(payload_with_stream.as_bytes()).map_err(|e| e.to_string())?;
+                stdin.write_all(b"\n").map_err(|e| e.to_string())?;
+                stdin.flush().map_err(|e| e.to_string())?;
+            }
+
+            let sse_hdr = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream; charset=utf-8\r\nCache-Control: no-cache\r\nAccess-Control-Allow-Origin: *\r\nConnection: close\r\n\r\n";
+            stream.write_all(sse_hdr.as_bytes()).map_err(|e| e.to_string())?;
+            let _ = stream.flush();
+
+            if let Some(stdout) = child.stdout.as_mut() {
+                let mut reader = BufReader::new(stdout);
+                loop {
+                    let mut resp_line = String::new();
+                    let n = reader.read_line(&mut resp_line).unwrap_or(0);
+                    if n == 0 {
+                        break;
+                    }
+                    let trimmed = resp_line.trim();
+                    if trimmed.is_empty() {
+                        continue;
+                    }
+                    let frame = format!("data: {}\n\n", trimmed);
+                    if stream.write_all(frame.as_bytes()).is_err() {
+                        break;
+                    }
+                    let _ = stream.flush();
+                    if trimmed.contains("\"done\": true")
+                        || trimmed.contains("\"done\":true")
+                        || trimmed.contains("\"error\":")
+                    {
+                        break;
+                    }
+                }
+            }
+            return Ok(());
+        }
+
         // Python Server RPC Bridge
         if req_str.starts_with("POST /api/rpc") {
             if self.python_child.is_none() {
@@ -399,24 +467,35 @@ impl DevServer {
             } else {
                 stream.write_all(b"HTTP/1.1 500 Internal Error\r\n\r\n").map_err(|e| e.to_string())?;
             }
-        } else if path == "/app.js" {
-            let js_path = dev_dir.join("app.js");
-            if let Ok(content) = std::fs::read(&js_path) {
+        } else if path == "/app.wasm" {
+            let wasm_path = dev_dir.join("app.wasm");
+            if let Ok(content) = std::fs::read(&wasm_path) {
                 let header = format!(
-                    "HTTP/1.1 200 OK\r\nContent-Type: application/javascript; charset=utf-8\r\nCache-Control: no-store\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/wasm\r\nCache-Control: no-store\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
                     content.len()
                 );
                 stream.write_all(header.as_bytes()).map_err(|e| e.to_string())?;
                 stream.write_all(&content).map_err(|e| e.to_string())?;
             } else {
-                stream.write_all(b"HTTP/1.1 500 Internal Error\r\n\r\n").map_err(|e| e.to_string())?;
+                let not_found = "HTTP/1.1 404 Not Found\r\nContent-Type: text/plain\r\nContent-Length: 9\r\nConnection: close\r\n\r\nNot Found";
+                stream.write_all(not_found.as_bytes()).map_err(|e| e.to_string())?;
             }
-        } else if path == "/app.js.map" {
-            let map_path = dev_dir.join("app.js.map");
-            if let Ok(content) = std::fs::read(&map_path) {
+        } else if path.starts_with("/app")
+            && (path.ends_with(".js") || path.ends_with(".js.map"))
+            && !path.contains("..")
+            && !path.trim_start_matches('/').contains('/')
+        {
+            let fname = path.trim_start_matches('/');
+            let file_path = dev_dir.join(fname);
+            let mime = if fname.ends_with(".map") {
+                "application/json; charset=utf-8"
+            } else {
+                "application/javascript; charset=utf-8"
+            };
+            if let Ok(content) = std::fs::read(&file_path) {
                 let header = format!(
-                    "HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nCache-Control: no-store\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
-                    content.len()
+                    "HTTP/1.1 200 OK\r\nContent-Type: {}\r\nCache-Control: no-store\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    mime, content.len()
                 );
                 stream.write_all(header.as_bytes()).map_err(|e| e.to_string())?;
                 stream.write_all(&content).map_err(|e| e.to_string())?;

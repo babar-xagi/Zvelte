@@ -7,7 +7,7 @@ use crate::compiler::codegen::build_project;
 use crate::compiler::components::load_component_graph;
 use crate::devserver::server::DevServer;
 
-pub const VERSION: &str = "0.1.0";
+pub const VERSION: &str = "0.2.0";
 
 pub fn run(args: &[String]) -> Result<(), String> {
     if args.len() < 2 {
@@ -108,7 +108,10 @@ pub fn run(args: &[String]) -> Result<(), String> {
             }
             let mut trailing: Vec<String> = Vec::new();
             if res.source_map_bytes > 0 {
-                trailing.push(format!("app.js.map ({} bytes) [Source Map v3]", res.source_map_bytes));
+                trailing.push(format!("{}.map ({} bytes) [Source Map v3]", res.js_filename, res.source_map_bytes));
+            }
+            if res.wasm_bytes > 0 {
+                trailing.push(format!("app.wasm ({} bytes) [WebAssembly wasm32]", res.wasm_bytes));
             }
             if res.worker_bytes > 0 {
                 trailing.push(format!("worker.py ({} bytes) [Python Server RPC]", res.worker_bytes));
@@ -124,7 +127,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
                 trailing.push(format!("{} ({} bytes) [Rust Native C-ABI cdylib]", lib_name, res.native_bytes));
             }
             let js_branch = if trailing.is_empty() { "└──" } else { "├──" };
-            println!("  {} app.js ({} bytes)", js_branch, res.js_bytes);
+            println!("  {} {} ({} bytes)", js_branch, res.js_filename, res.js_bytes);
             for (idx, line) in trailing.iter().enumerate() {
                 let branch = if idx + 1 == trailing.len() { "└──" } else { "├──" };
                 println!("  {} {}", branch, line);

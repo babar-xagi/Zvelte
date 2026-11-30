@@ -13,6 +13,8 @@ pub enum ParseError {
     UnterminatedIfBlock,
     UnterminatedEachBlock,
     InvalidEachSyntax(String),
+    UnterminatedAwaitBlock,
+    InvalidAwaitSyntax(String),
 }
 
 impl std::fmt::Display for ParseError {
@@ -31,6 +33,8 @@ impl std::fmt::Display for ParseError {
             ParseError::UnterminatedIfBlock => write!(f, "unterminated '{{#if}}' block"),
             ParseError::UnterminatedEachBlock => write!(f, "unterminated '{{#each}}' block"),
             ParseError::InvalidEachSyntax(s) => write!(f, "invalid each block syntax: '{}'", s),
+            ParseError::UnterminatedAwaitBlock => write!(f, "unterminated '{{#await}}' block"),
+            ParseError::InvalidAwaitSyntax(s) => write!(f, "invalid await block syntax: '{}'", s),
         }
     }
 }
@@ -130,6 +134,7 @@ impl<'a> Parser<'a> {
         let mut props = Vec::new();
         let mut states = Vec::new();
         let mut derived = Vec::new();
+        let mut effects = Vec::new();
         let mut root_nodes = Vec::new();
         let mut styles = String::new();
 
@@ -155,34 +160,25 @@ impl<'a> Parser<'a> {
                     }
                     styles.push_str(&parsed_style);
                 }
-            } else if self.starts_with("{#if") {
-                let node = self.parse_if_block()?;
-                root_nodes.push(node);
-            } else if self.starts_with("{#each") {
-                let node = self.parse_each_block()?;
-                root_nodes.push(node);
-            } else if self.peek() == Some('<') && !self.starts_with("</") {
-                let node = self.parse_element()?;
-                root_nodes.push(node);
-            } else if self.peek() == Some('{') {
-                let node = self.parse_interpolation()?;
-                root_nodes.push(node);
-            } else {
-                let text = self.parse_text();
-                if !text.trim().is_empty() {
-                    root_nodes.push(Node {
-                        node_type: NodeType::Text,
-                        content: text,
-                        line: self.line,
-                        ..Default::default()
-                    });
+            } else if self.starts_with("</") {
+                return Err(ParseError::InvalidTag("unexpected closing tag".to_string()));
+            } else if let Some(node) = self.parse_template_child(ParseError::UnexpectedEOF)? {
+                if node.node_type != NodeType::Text || !node.content.trim().is_empty() {
+                    root_nodes.push(node);
                 }
             }
         }
 
-        // Auto-extract imports, props, state variables & `$:` derived expressions (Svelte-style!)
+        // Auto-extract imports, props, state variables, `$:` derived expressions & effects
         for script in &scripts {
-            Self::extract_script_declarations(&mut imports, &mut props, &mut states, &mut derived, script);
+            Self::extract_script_declarations(
+                &mut imports,
+                &mut props,
+                &mut states,
+                &mut derived,
+                &mut effects,
+                script,
+            );
         }
 
         Ok(Component {
@@ -191,6 +187,7 @@ impl<'a> Parser<'a> {
             props,
             states,
             derived,
+            effects,
             root_nodes,
             styles,
         })
@@ -512,20 +509,62 @@ impl<'a> Parser<'a> {
         }
     }
 
+    fn count_braces_in_line(line: &str) -> i32 {
+        let mut delta = 0i32;
+        let mut in_q: Option<char> = None;
+        let mut esc = false;
+        for c in line.chars() {
+            if let Some(q) = in_q {
+                if esc {
+                    esc = false;
+                } else if c == '\\' {
+                    esc = true;
+                } else if c == q {
+                    in_q = None;
+                }
+            } else if matches!(c, '"' | '\'' | '`') {
+                in_q = Some(c);
+            } else if c == '{' {
+                delta += 1;
+            } else if c == '}' {
+                delta -= 1;
+            }
+        }
+        delta
+    }
+
     fn extract_script_declarations(
         imports: &mut Vec<ComponentImport>,
         props: &mut Vec<PropDecl>,
         states: &mut Vec<StateVar>,
         derived: &mut Vec<DerivedVar>,
+        effects: &mut Vec<ReactiveEffect>,
         script: &ScriptBlock,
     ) {
-        for (line_offset, raw_line) in script.code.lines().enumerate() {
+        let lines: Vec<&str> = script.code.lines().collect();
+        let mut idx = 0usize;
+        let mut brace_depth = 0i32;
+
+        while idx < lines.len() {
+            let line_offset = idx;
+            let raw_line = lines[idx];
+            idx += 1;
+
+            if brace_depth > 0 {
+                brace_depth += Self::count_braces_in_line(raw_line);
+                if brace_depth < 0 {
+                    brace_depth = 0;
+                }
+                continue;
+            }
+
             if raw_line.is_empty() || raw_line.starts_with(' ') || raw_line.starts_with('\t') {
+                brace_depth += Self::count_braces_in_line(raw_line);
                 continue;
             }
             let line = raw_line.trim();
 
-            // Component imports: `import Card from './Card.zvelte';`
+            // Component imports: `import Card from './Card.zvelte';` and lifecycle imports
             if script.lang == ScriptLang::Js {
                 if let Some(after_imp) = line.strip_prefix("import ") {
                     let clean_imp = after_imp.trim_end_matches(';').trim();
@@ -541,9 +580,9 @@ impl<'a> Parser<'a> {
                                     line: script.line + line_offset,
                                 });
                             }
-                            continue;
                         }
                     }
+                    continue;
                 }
 
                 // Svelte 3/4 props: `export let title = "Untitled";` or `export let title;`
@@ -607,6 +646,15 @@ impl<'a> Parser<'a> {
                         }
                     }
                 }
+
+                // Lifecycle hooks / effect calls (`onMount(...)`, `onDestroy(...)`, `$effect(...)`)
+                if line.starts_with("onMount(")
+                    || line.starts_with("onDestroy(")
+                    || line.starts_with("$effect(")
+                {
+                    brace_depth += Self::count_braces_in_line(raw_line);
+                    continue;
+                }
             }
 
             if line.is_empty()
@@ -624,39 +672,66 @@ impl<'a> Parser<'a> {
                 || line.starts_with("use ")
                 || line.starts_with("extern ")
             {
+                brace_depth += Self::count_braces_in_line(raw_line);
                 continue;
             }
 
-            // Support Svelte reactive derived assignments: `$: doubled = count * 2;`
+            // Support `$: derived = expr;` AND statement-level reactive effects `$: { ... }` / `$: stmt;`
             if script.lang == ScriptLang::Js {
                 if let Some(after_label) = line.strip_prefix("$:") {
-                    let clean_stmt = after_label.trim().trim_end_matches(';').trim();
-                    if let Some(eq_idx) = clean_stmt.find('=') {
-                        let prev = eq_idx
-                            .checked_sub(1)
-                            .and_then(|idx| clean_stmt.as_bytes().get(idx).copied())
-                            .map(|b| b as char);
-                        let next = clean_stmt.as_bytes().get(eq_idx + 1).copied().map(|b| b as char);
-                        if !prev.is_some_and(|p| matches!(p, '=' | '+' | '-' | '*' | '/' | '<' | '>' | '!'))
-                            && next != Some('=')
-                        {
-                            let lhs = clean_stmt[..eq_idx].trim();
-                            let rhs = clean_stmt[eq_idx + 1..].trim();
-                            if Self::is_valid_ident(lhs) && !rhs.is_empty() {
-                                if let Some(existing) = derived.iter_mut().find(|d| d.name == lhs) {
-                                    existing.expression = rhs.to_string();
-                                } else {
-                                    derived.push(DerivedVar {
-                                        name: lhs.to_string(),
-                                        expression: rhs.to_string(),
-                                        line: script.line + line_offset,
-                                    });
+                    let after_trim = after_label.trim();
+                    let mut is_derived_assign = false;
+                    let clean_stmt = after_trim.trim_end_matches(';').trim();
+                    if !after_trim.starts_with('{') && !after_trim.starts_with("if") && !after_trim.starts_with("for") {
+                        if let Some(eq_idx) = clean_stmt.find('=') {
+                            let prev = eq_idx
+                                .checked_sub(1)
+                                .and_then(|i| clean_stmt.as_bytes().get(i).copied())
+                                .map(|b| b as char);
+                            let next = clean_stmt.as_bytes().get(eq_idx + 1).copied().map(|b| b as char);
+                            if !prev.is_some_and(|p| matches!(p, '=' | '+' | '-' | '*' | '/' | '<' | '>' | '!'))
+                                && next != Some('=')
+                            {
+                                let lhs = clean_stmt[..eq_idx].trim();
+                                let rhs = clean_stmt[eq_idx + 1..].trim();
+                                if Self::is_valid_ident(lhs) && !rhs.is_empty() {
+                                    is_derived_assign = true;
+                                    if let Some(existing) = derived.iter_mut().find(|d| d.name == lhs) {
+                                        existing.expression = rhs.to_string();
+                                    } else {
+                                        derived.push(DerivedVar {
+                                            name: lhs.to_string(),
+                                            expression: rhs.to_string(),
+                                            line: script.line + line_offset,
+                                        });
+                                    }
                                 }
                             }
                         }
                     }
+
+                    if !is_derived_assign && !after_trim.is_empty() {
+                        let mut eff_code = after_trim.to_string();
+                        let mut eff_depth = Self::count_braces_in_line(after_trim);
+                        while eff_depth > 0 && idx < lines.len() {
+                            let next_line = lines[idx];
+                            idx += 1;
+                            eff_code.push('\n');
+                            eff_code.push_str(next_line);
+                            eff_depth += Self::count_braces_in_line(next_line);
+                        }
+                        effects.push(ReactiveEffect {
+                            code: eff_code,
+                            line: script.line + line_offset,
+                        });
+                    }
                     continue;
                 }
+            }
+
+            brace_depth += Self::count_braces_in_line(raw_line);
+            if brace_depth > 0 {
+                continue;
             }
 
             let mut clean_line = line;
@@ -809,6 +884,8 @@ impl<'a> Parser<'a> {
         let mut attributes = Vec::new();
         let mut events = Vec::new();
         let mut bindings = Vec::new();
+        let mut actions = Vec::new();
+        let mut transitions = Vec::new();
 
         while self.pos < self.chars.len() && self.peek() != Some('>') && !self.starts_with("/>") {
             self.skip_whitespace();
@@ -837,6 +914,20 @@ impl<'a> Parser<'a> {
                         bindings.push(Binding {
                             property: prop.to_string(),
                             variable: expr,
+                            line: start_line,
+                        });
+                    } else if let Some(act_raw) = attr_name.strip_prefix("use:") {
+                        let act_name = act_raw.split('|').next().unwrap_or(act_raw).trim();
+                        actions.push(ActionBinding {
+                            name: act_name.to_string(),
+                            param: if expr.is_empty() { None } else { Some(expr) },
+                            line: start_line,
+                        });
+                    } else if let Some((dir, kind)) = Self::parse_transition_attr(&attr_name) {
+                        transitions.push(TransitionBinding {
+                            kind,
+                            direction: dir.to_string(),
+                            params: if expr.is_empty() { None } else { Some(expr) },
                             line: start_line,
                         });
                     } else if let Some((event_name, modifiers)) = Self::normalize_event_attr(&attr_name) {
@@ -868,6 +959,20 @@ impl<'a> Parser<'a> {
                         value: val,
                     });
                 }
+            } else if let Some(act_raw) = attr_name.strip_prefix("use:") {
+                let act_name = act_raw.split('|').next().unwrap_or(act_raw).trim();
+                actions.push(ActionBinding {
+                    name: act_name.to_string(),
+                    param: None,
+                    line: start_line,
+                });
+            } else if let Some((dir, kind)) = Self::parse_transition_attr(&attr_name) {
+                transitions.push(TransitionBinding {
+                    kind,
+                    direction: dir.to_string(),
+                    params: None,
+                    line: start_line,
+                });
             } else {
                 attributes.push(Attribute {
                     name: attr_name,
@@ -925,6 +1030,8 @@ impl<'a> Parser<'a> {
                 attributes,
                 events,
                 bindings,
+                actions,
+                transitions,
                 children: Vec::new(),
                 content: slot_name,
                 line: start_line,
@@ -944,6 +1051,8 @@ impl<'a> Parser<'a> {
                     attributes,
                     events,
                     bindings,
+                    actions,
+                    transitions,
                     children,
                     content: slot_name,
                     line: start_line,
@@ -962,34 +1071,76 @@ impl<'a> Parser<'a> {
                     expected: tag,
                     found,
                 });
-            } else if self.starts_with("<!--") {
-                self.skip_html_comment()?;
-            } else if self.starts_with("{#if") {
-                let node = self.parse_if_block()?;
+            } else if let Some(node) = self.parse_template_child(ParseError::UnexpectedEOF)? {
                 children.push(node);
-            } else if self.starts_with("{#each") {
-                let node = self.parse_each_block()?;
-                children.push(node);
-            } else if self.peek() == Some('<') {
-                let node = self.parse_element()?;
-                children.push(node);
-            } else if self.peek() == Some('{') {
-                let node = self.parse_interpolation()?;
-                children.push(node);
-            } else {
-                let text = self.parse_text();
-                if !text.is_empty() {
-                    children.push(Node {
-                        node_type: NodeType::Text,
-                        content: text,
-                        line: self.line,
-                        ..Default::default()
-                    });
-                }
             }
         }
 
         Err(ParseError::UnexpectedEOF)
+    }
+
+    fn parse_transition_attr(attr_name: &str) -> Option<(&'static str, String)> {
+        let (dir, rest) = if let Some(r) = attr_name.strip_prefix("transition:") {
+            ("both", r)
+        } else if let Some(r) = attr_name.strip_prefix("in:") {
+            ("in", r)
+        } else if let Some(r) = attr_name.strip_prefix("out:") {
+            ("out", r)
+        } else {
+            return None;
+        };
+        let kind = rest.split('|').next().unwrap_or(rest).trim();
+        if kind.is_empty() {
+            None
+        } else {
+            Some((dir, kind.to_string()))
+        }
+    }
+
+    /// Parses one template child node uniformly across root, elements, `{#if}`, `{#each}`, and `{#await}`.
+    fn parse_template_child(&mut self, block_close_err: ParseError) -> Result<Option<Node>, ParseError> {
+        if self.starts_with("<!--") {
+            self.skip_html_comment()?;
+            Ok(None)
+        } else if self.starts_with("{#if") {
+            Ok(Some(self.parse_if_block()?))
+        } else if self.starts_with("{#each") {
+            Ok(Some(self.parse_each_block()?))
+        } else if self.starts_with("{#await") {
+            Ok(Some(self.parse_await_block()?))
+        } else if self.starts_with("{@html") {
+            Ok(Some(self.parse_raw_html()?))
+        } else if self.peek() == Some('<') {
+            Ok(Some(self.parse_element()?))
+        } else if self.peek() == Some('{') && !self.starts_with("{/") && !self.starts_with("{:") {
+            Ok(Some(self.parse_interpolation()?))
+        } else if self.peek() == Some('{') {
+            Err(block_close_err)
+        } else {
+            let text = self.parse_text();
+            if text.is_empty() {
+                Ok(None)
+            } else {
+                Ok(Some(Node {
+                    node_type: NodeType::Text,
+                    content: text,
+                    line: self.line,
+                    ..Default::default()
+                }))
+            }
+        }
+    }
+
+    fn parse_raw_html(&mut self) -> Result<Node, ParseError> {
+        let line = self.line;
+        let full = self.read_braced_expression()?;
+        let expr = full.strip_prefix("@html").unwrap_or(&full).trim().to_string();
+        Ok(Node {
+            node_type: NodeType::RawHtml,
+            content: expr,
+            line,
+            ..Default::default()
+        })
     }
 
     fn read_braced_expression(&mut self) -> Result<String, ParseError> {
@@ -1085,43 +1236,18 @@ impl<'a> Parser<'a> {
                 return Ok(Node {
                     node_type: NodeType::IfBlock,
                     condition: Some(condition.trim().to_string()),
-                    consequent,
-                    alternate,
-                    line: start_line,
-                    ..Default::default()
-                });
+                consequent,
+                alternate,
+                line: start_line,
+                ..Default::default()
+            });
             } else if self.starts_with("{:else}") {
                 self.consume_prefix("{:else}");
                 in_else = true;
-            } else if self.starts_with("<!--") {
-                self.skip_html_comment()?;
-            } else if self.starts_with("{#if") {
-                let sub = self.parse_if_block()?;
-                if in_else { alternate.push(sub); } else { consequent.push(sub); }
-            } else if self.starts_with("{#each") {
-                let sub = self.parse_each_block()?;
-                if in_else { alternate.push(sub); } else { consequent.push(sub); }
             } else if self.starts_with("</") {
                 return Err(ParseError::UnterminatedIfBlock);
-            } else if self.peek() == Some('<') {
-                let sub = self.parse_element()?;
+            } else if let Some(sub) = self.parse_template_child(ParseError::UnterminatedIfBlock)? {
                 if in_else { alternate.push(sub); } else { consequent.push(sub); }
-            } else if self.peek() == Some('{') && !self.starts_with("{/") && !self.starts_with("{:") {
-                let sub = self.parse_interpolation()?;
-                if in_else { alternate.push(sub); } else { consequent.push(sub); }
-            } else if self.peek() == Some('{') {
-                return Err(ParseError::UnterminatedIfBlock);
-            } else {
-                let text = self.parse_text();
-                if !text.is_empty() {
-                    let node = Node {
-                        node_type: NodeType::Text,
-                        content: text,
-                        line: self.line,
-                        ..Default::default()
-                    };
-                    if in_else { alternate.push(node); } else { consequent.push(node); }
-                }
             }
         }
 
@@ -1181,38 +1307,131 @@ impl<'a> Parser<'a> {
                     line: start_line,
                     ..Default::default()
                 });
-            } else if self.starts_with("<!--") {
-                self.skip_html_comment()?;
-            } else if self.starts_with("{#if") {
-                let sub = self.parse_if_block()?;
-                children.push(sub);
-            } else if self.starts_with("{#each") {
-                let sub = self.parse_each_block()?;
-                children.push(sub);
             } else if self.starts_with("</") {
                 return Err(ParseError::UnterminatedEachBlock);
-            } else if self.peek() == Some('<') {
-                let sub = self.parse_element()?;
+            } else if let Some(sub) = self.parse_template_child(ParseError::UnterminatedEachBlock)? {
                 children.push(sub);
-            } else if self.peek() == Some('{') && !self.starts_with("{/") {
-                let sub = self.parse_interpolation()?;
-                children.push(sub);
-            } else if self.peek() == Some('{') {
-                return Err(ParseError::UnterminatedEachBlock);
-            } else {
-                let text = self.parse_text();
-                if !text.is_empty() {
-                    children.push(Node {
-                        node_type: NodeType::Text,
-                        content: text,
-                        line: self.line,
-                        ..Default::default()
-                    });
-                }
             }
         }
 
         Err(ParseError::UnterminatedEachBlock)
+    }
+
+    fn read_tag_header(&mut self) -> Result<String, ParseError> {
+        let mut header = String::new();
+        let mut depth = 1usize;
+        let mut in_q: Option<char> = None;
+        let mut esc = false;
+
+        while let Some(c) = self.peek() {
+            if let Some(q) = in_q {
+                if esc {
+                    esc = false;
+                } else if c == '\\' {
+                    esc = true;
+                } else if c == q {
+                    in_q = None;
+                }
+            } else if matches!(c, '"' | '\'' | '`') {
+                in_q = Some(c);
+            } else if c == '{' {
+                depth += 1;
+            } else if c == '}' {
+                depth -= 1;
+                if depth == 0 {
+                    self.advance();
+                    return Ok(header);
+                }
+            }
+            header.push(c);
+            self.advance();
+        }
+        Err(ParseError::UnterminatedAwaitBlock)
+    }
+
+    fn parse_await_block(&mut self) -> Result<Node, ParseError> {
+        #[derive(PartialEq)]
+        enum AwaitSection {
+            Pending,
+            Then,
+            Catch,
+        }
+
+        let start_line = self.line;
+        self.consume_prefix("{#await");
+        let header_raw = self.read_tag_header()?;
+        let header = header_raw.trim();
+        if header.is_empty() {
+            return Err(ParseError::InvalidAwaitSyntax(header_raw));
+        }
+
+        let (await_expr, mut then_binding, mut section) = if let Some(t_idx) = header.rfind(" then ") {
+            let lhs = header[..t_idx].trim().to_string();
+            let rhs = header[t_idx + 6..].trim().to_string();
+            if lhs.is_empty() || !Self::is_valid_ident(&rhs) {
+                return Err(ParseError::InvalidAwaitSyntax(header_raw));
+            }
+            (lhs, Some(rhs), AwaitSection::Then)
+        } else {
+            (header.to_string(), None, AwaitSection::Pending)
+        };
+
+        let mut catch_binding: Option<String> = None;
+        let mut pending = Vec::new();
+        let mut then_nodes = Vec::new();
+        let mut catch_nodes = Vec::new();
+
+        while self.pos < self.chars.len() {
+            if self.starts_with("{/await}") {
+                self.consume_prefix("{/await}");
+                return Ok(Node {
+                    node_type: NodeType::AwaitBlock,
+                    await_expr: Some(await_expr),
+                    then_binding,
+                    catch_binding,
+                    children: pending,
+                    consequent: then_nodes,
+                    alternate: catch_nodes,
+                    line: start_line,
+                    ..Default::default()
+                });
+            } else if self.starts_with("{:then") {
+                if section == AwaitSection::Catch {
+                    return Err(ParseError::InvalidAwaitSyntax("unexpected {:then} after {:catch}".to_string()));
+                }
+                self.consume_prefix("{:then");
+                let h = self.read_tag_header()?;
+                let b = h.trim();
+                if !b.is_empty() {
+                    if !Self::is_valid_ident(b) {
+                        return Err(ParseError::InvalidAwaitSyntax(b.to_string()));
+                    }
+                    then_binding = Some(b.to_string());
+                }
+                section = AwaitSection::Then;
+            } else if self.starts_with("{:catch") {
+                self.consume_prefix("{:catch");
+                let h = self.read_tag_header()?;
+                let b = h.trim();
+                if !b.is_empty() {
+                    if !Self::is_valid_ident(b) {
+                        return Err(ParseError::InvalidAwaitSyntax(b.to_string()));
+                    }
+                    catch_binding = Some(b.to_string());
+                }
+                section = AwaitSection::Catch;
+            } else if self.starts_with("</") {
+                return Err(ParseError::UnterminatedAwaitBlock);
+            } else if let Some(sub) = self.parse_template_child(ParseError::UnterminatedAwaitBlock)? {
+                match section {
+                    AwaitSection::Pending => pending.push(sub),
+                    AwaitSection::Then => then_nodes.push(sub),
+                    AwaitSection::Catch => catch_nodes.push(sub),
+                }
+            }
+        }
+
+        Err(ParseError::UnterminatedAwaitBlock)
     }
 
     fn parse_text(&mut self) -> String {

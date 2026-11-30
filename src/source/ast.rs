@@ -92,6 +92,12 @@ pub struct DerivedVar {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReactiveEffect {
+    pub code: String,
+    pub line: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Attribute {
     pub name: String,
     pub value: String,
@@ -113,12 +119,29 @@ pub struct Binding {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ActionBinding {
+    pub name: String,
+    pub param: Option<String>,
+    pub line: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TransitionBinding {
+    pub kind: String,
+    pub direction: String, // "both", "in", or "out"
+    pub params: Option<String>,
+    pub line: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum NodeType {
     Element,
     Text,
     DynamicText,
+    RawHtml,
     IfBlock,
     EachBlock,
+    AwaitBlock,
     Slot,
 }
 
@@ -129,6 +152,8 @@ pub struct Node {
     pub attributes: Vec<Attribute>,
     pub events: Vec<EventBinding>,
     pub bindings: Vec<Binding>,
+    pub actions: Vec<ActionBinding>,
+    pub transitions: Vec<TransitionBinding>,
     pub children: Vec<Node>,
     pub condition: Option<String>,
     pub consequent: Vec<Node>,
@@ -137,6 +162,9 @@ pub struct Node {
     pub item_name: Option<String>,
     pub index_name: Option<String>,
     pub key_name: Option<String>,
+    pub await_expr: Option<String>,
+    pub then_binding: Option<String>,
+    pub catch_binding: Option<String>,
     pub content: String,
     pub line: usize,
 }
@@ -149,6 +177,8 @@ impl Default for Node {
             attributes: Vec::new(),
             events: Vec::new(),
             bindings: Vec::new(),
+            actions: Vec::new(),
+            transitions: Vec::new(),
             children: Vec::new(),
             condition: None,
             consequent: Vec::new(),
@@ -157,6 +187,9 @@ impl Default for Node {
             item_name: None,
             index_name: None,
             key_name: None,
+            await_expr: None,
+            then_binding: None,
+            catch_binding: None,
             content: String::new(),
             line: 1,
         }
@@ -170,6 +203,7 @@ pub struct Component {
     pub props: Vec<PropDecl>,
     pub states: Vec<StateVar>,
     pub derived: Vec<DerivedVar>,
+    pub effects: Vec<ReactiveEffect>,
     pub root_nodes: Vec<Node>,
     pub styles: String,
 }

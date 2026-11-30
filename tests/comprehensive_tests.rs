@@ -18,6 +18,7 @@ use zvelte::compiler::native_compiler::{
 };
 use zvelte::compiler::tailwind::compile_tailwind;
 use zvelte::compiler::unocss::{compile_all_styles, expand_variant_groups};
+use zvelte::compiler::wasm_compiler::compile_wasm_module;
 use zvelte::config::toml_parser::{parse_app_toml, TomlError};
 use zvelte::config::types::{AppMode, Renderer, TailwindConfig, UnoCssConfig};
 use zvelte::devserver::server::DevServer;
@@ -578,6 +579,7 @@ fn test_all_repo_examples_check_and_build() {
         "05-tailwind-dashboard",
         "06-unocss-showcase",
         "07-components-slots",
+        "08-v020-showcase",
     ];
 
     for ex in examples {
@@ -636,6 +638,21 @@ fn test_all_repo_examples_check_and_build() {
             assert!(js.contains("//# sourceMappingURL=app.js.map"));
             assert!(map.contains("\"version\": 3"));
             assert!(map.contains("components/CounterCard.zvelte"));
+        }
+        if ex == "08-v020-showcase" {
+            assert!(res.wasm_bytes > 0, "expected generated app.wasm");
+            assert!(res.worker_bytes > 0, "expected generated worker.py");
+            assert!(res.source_map_bytes > 0, "expected hashed source map");
+            assert!(
+                res.js_filename.starts_with("app.") && res.js_filename != "app.js",
+                "expected content-hashed js filename, got {}",
+                res.js_filename
+            );
+            let html = fs::read_to_string(tmp.path().join("dist/index.html")).unwrap();
+            let wasm = fs::read(tmp.path().join("dist/app.wasm")).unwrap();
+            assert!(html.contains(&format!("src=\"{}\"", res.js_filename)));
+            assert!(wasm.starts_with(b"\0asm\x01\0\0\0"));
+            assert!(!tmp.path().join("dist/app.js").exists());
         }
     }
 }
@@ -1586,4 +1603,339 @@ fn test_devserver_serves_source_map_and_watches_child_component() {
     }
 
     handle.join().expect("server thread finishes after 4 requests");
+}
+
+
+// =========================================================================
+// 11. v0.2.0 — {@html}, {#await}, Lifecycle Hooks, Actions, Transitions, SSE & WASM
+// =========================================================================
+
+#[test]
+fn test_v020_raw_html_xss_and_url_sanitization() {
+    let src = r#"
+<script>
+let htmlBody = "<b>Safe</b>";
+let dynamicUrl = "javascript:alert(1)";
+</script>
+<div>
+  {@html htmlBody}
+  <a href="javascript:evil()">StaticBad</a>
+  <a href={dynamicUrl}>DynBad</a>
+  <a href="https://zvelte.dev">SafeLink</a>
+</div>
+"#;
+    let comp = parse_component(src).expect("parse @html and url links");
+    let cfg = parse_app_toml("[app]\nmode = \"python\"\n").unwrap();
+    assert!(analyze(comp.clone(), &cfg).is_ok());
+
+    let mut codegen = JsCodegen::new(&comp, "xss-test");
+    let out = codegen.generate();
+    assert!(out.js.contains("__sanitizeHtml(state.htmlBody)"));
+    assert!(out.js.contains("__safeUrl(state.dynamicUrl)"));
+    assert!(out.js.contains("\"#blocked\""));
+    assert!(!out.js.contains("setAttribute(\"href\", \"javascript:evil()\")"));
+    assert!(out.js.contains("setAttribute(\"href\", \"https://zvelte.dev\")"));
+
+    // Undeclared identifier inside `{@html ...}` fails semantic validation
+    let bad = parse_component("<div>{@html missing_html}</div>").unwrap();
+    assert_eq!(
+        analyze(bad, &cfg).unwrap_err(),
+        SemanticError::UnknownStateInExpression("missing_html".to_string())
+    );
+}
+
+#[test]
+fn test_v020_await_blocks_and_semantic_scoping() {
+    let src = r#"
+<script>
+let task = Promise.resolve(42);
+</script>
+<div>
+  {#await task}
+    <span>Loading...</span>
+  {:then value}
+    <span>Done:{value}</span>
+  {:catch err}
+    <span>Err:{err}</span>
+  {/await}
+  {#await task then quick}
+    <b>{quick}</b>
+  {/await}
+</div>
+"#;
+    let comp = parse_component(src).expect("parse full and shorthand #await");
+    let awaits: Vec<_> = comp.root_nodes[0]
+        .children
+        .iter()
+        .filter(|n| n.node_type == NodeType::AwaitBlock)
+        .collect();
+    assert_eq!(awaits.len(), 2);
+    assert_eq!(awaits[0].then_binding.as_deref(), Some("value"));
+    assert_eq!(awaits[0].catch_binding.as_deref(), Some("err"));
+    assert_eq!(awaits[1].then_binding.as_deref(), Some("quick"));
+
+    let cfg = parse_app_toml("[app]\nmode = \"python\"\n").unwrap();
+    assert!(analyze(comp.clone(), &cfg).is_ok());
+
+    let mut codegen = JsCodegen::new(&comp, "await-test");
+    let out = codegen.generate();
+    assert!(out.js.contains("const value = __resolved_val;"));
+    assert!(out.js.contains("const err = __rejected_err;"));
+    assert!(out.js.contains("_render_pending()"));
+    assert!(out.js.contains("__my_tok ==="));
+
+    // `{value}` must NOT leak outside `{/await}` scope
+    let leak = parse_component("<script>let p = Promise.resolve(1);</script>{#await p then value}{value}{/await}<p>{value}</p>").unwrap();
+    assert_eq!(
+        analyze(leak, &cfg).unwrap_err(),
+        SemanticError::UnknownStateInExpression("value".to_string())
+    );
+
+    // Invalid empty/unterminated await fails cleanly
+    assert_eq!(
+        parse_component("{#await p}<span>x</span>").unwrap_err(),
+        ParseError::UnterminatedAwaitBlock
+    );
+    assert!(matches!(
+        parse_component("{#await}x{/await}").unwrap_err(),
+        ParseError::InvalidAwaitSyntax(_)
+    ));
+}
+
+#[test]
+fn test_v020_lifecycle_effects_actions_and_transitions() {
+    let src = r#"
+<script>
+import { onMount, onDestroy } from 'zvelte';
+let count = 1;
+let hits = 0;
+function myTooltip(node, text) {
+  return { update(next) {}, destroy() {} };
+}
+$: {
+  hits += count;
+}
+onMount(() => {
+  count += 1;
+  return () => { hits = 0; };
+});
+onDestroy(() => {
+  hits = -1;
+});
+</script>
+<div use:myTooltip={count} transition:fade={{ duration: 180 }} in:fly={{ y: 12 }} out:scale>
+  <p>{count}:{hits}</p>
+</div>
+"#;
+    let comp = parse_component(src).expect("parse lifecycle, effects, actions, transitions");
+    assert_eq!(comp.effects.len(), 1);
+    assert_eq!(comp.root_nodes[0].actions.len(), 1);
+    assert_eq!(comp.root_nodes[0].actions[0].name, "myTooltip");
+    assert_eq!(comp.root_nodes[0].transitions.len(), 3);
+
+    let cfg = parse_app_toml("[app]\nmode = \"python\"\n").unwrap();
+    assert!(analyze(comp.clone(), &cfg).is_ok());
+
+    // Undeclared action fails check cleanly
+    let bad_act = parse_component("<div use:missingAction>x</div>").unwrap();
+    assert_eq!(
+        analyze(bad_act, &cfg).unwrap_err(),
+        SemanticError::UnknownStateInEvent("missingAction".to_string())
+    );
+
+    let mut codegen = JsCodegen::new(&comp, "life-test");
+    let out = codegen.generate();
+    assert!(out.js.contains("function onMount(fn)"));
+    assert!(out.js.contains("function onDestroy(fn)"));
+    assert!(out.js.contains("function $effect(fn)"));
+    assert!(out.js.contains("__flush_post_mounts();"));
+    assert!(out.js.contains("myTooltip("));
+    assert!(out.js.contains("__zvelte_transition("));
+    assert!(out.js.contains("data-zvelte-transition"));
+}
+
+#[test]
+fn test_v020_python_sse_streaming_worker_and_devserver() {
+    // 1. Live Python sync + async generator worker output over stdio protocol
+    let py_code = r#"
+def gen_sync(n):
+    for i in range(n):
+        yield f"s{i}"
+
+async def gen_async(tag):
+    for part in ("a", "b"):
+        yield f"{tag}:{part}"
+"#;
+    let worker = generate_python_worker(py_code, "");
+    let tmp = TempDir::new("sse_py");
+    let wpath = tmp.path().join("worker.py");
+    fs::write(&wpath, &worker).unwrap();
+
+    let mut child = Command::new("python3")
+        .arg("-u")
+        .arg(&wpath)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .expect("spawn python3 sse worker");
+    {
+        let stdin = child.stdin.as_mut().unwrap();
+        stdin
+            .write_all(br#"{"id":1,"method":"gen_sync","params":[3],"stream":true}"#)
+            .unwrap();
+        stdin.write_all(b"\n").unwrap();
+        stdin
+            .write_all(br#"{"id":2,"method":"gen_async","params":["k"],"stream":true}"#)
+            .unwrap();
+        stdin.write_all(b"\n").unwrap();
+        stdin.flush().unwrap();
+    }
+    let mut reader = std::io::BufReader::new(child.stdout.take().unwrap());
+    let mut collected = Vec::new();
+    for _ in 0..7 {
+        let mut l = String::new();
+        std::io::BufRead::read_line(&mut reader, &mut l).unwrap();
+        collected.push(l);
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+    let joined = collected.join("");
+    assert!(joined.contains(r#""chunk": "s0""#));
+    assert!(joined.contains(r#""chunk": "s2""#));
+    assert!(joined.contains(r#""done": true"#));
+    assert!(joined.contains(r#""chunk": "k:a""#));
+    assert!(joined.contains(r#""chunk": "k:b""#));
+
+    // 2. End-to-end DevServer SSE (`POST /api/rpc/stream`) + WebAssembly (`GET /app.wasm`)
+    let proj = TempDir::new("dev_sse_wasm");
+    fs::write(
+        proj.path().join("app.toml"),
+        "[project]\nname = \"sse-wasm\"\n\n[app]\nmode = \"hybrid\"\n",
+    )
+    .unwrap();
+    fs::write(
+        proj.path().join("app.zvelte"),
+        r#"<script lang="python" context="server">
+def stream_words(word):
+    for p in ["hi-", word]:
+        yield p
+</script>
+<script lang="rust" context="wasm">
+pub extern "C" fn add_wasm(a: i32, b: i32) -> i32 {
+    a + b
+}
+</script>
+<p>{add_wasm(2, 3)}</p>
+"#,
+    )
+    .unwrap();
+
+    let probe = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = probe.local_addr().unwrap().port();
+    drop(probe);
+
+    let proj_clone = proj.path().to_path_buf();
+    let handle = thread::spawn(move || {
+        let mut srv = DevServer::new(&proj_clone, "127.0.0.1", port).expect("bind server");
+        srv.serve(Some(2)).expect("serve 2 requests");
+    });
+
+    let mut conn = None;
+    for _ in 0..50 {
+        if let Ok(s) = TcpStream::connect(format!("127.0.0.1:{}", port)) {
+            conn = Some(s);
+            break;
+        }
+        thread::sleep(Duration::from_millis(20));
+    }
+
+    // Request 1: SSE stream endpoint
+    {
+        let mut s = conn.expect("connect to DevServer");
+        let body = r#"{"method":"stream_words","params":["zvelte"]}"#;
+        let req = format!(
+            "POST /api/rpc/stream HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{}",
+            body.len(),
+            body
+        );
+        s.write_all(req.as_bytes()).unwrap();
+        let mut resp = String::new();
+        s.read_to_string(&mut resp).unwrap();
+        assert!(resp.starts_with("HTTP/1.1 200 OK"), "got: {}", resp);
+        assert!(resp.contains("text/event-stream"), "got: {}", resp);
+        assert!(resp.contains(r#"data: {"chunk": "hi-"}"#), "got: {}", resp);
+        assert!(resp.contains(r#"data: {"chunk": "zvelte"}"#), "got: {}", resp);
+        assert!(resp.contains(r#"data: {"done": true}"#), "got: {}", resp);
+    }
+
+    // Request 2: GET /app.wasm serves binary wasm module
+    {
+        let mut s = TcpStream::connect(format!("127.0.0.1:{}", port)).unwrap();
+        s.write_all(b"GET /app.wasm HTTP/1.1\r\nHost: localhost\r\n\r\n").unwrap();
+        let mut raw = Vec::new();
+        s.read_to_end(&mut raw).unwrap();
+        let hdr_end = raw.windows(4).position(|w| w == b"\r\n\r\n").unwrap();
+        let hdr = String::from_utf8_lossy(&raw[..hdr_end]);
+        let body = &raw[hdr_end + 4..];
+        assert!(hdr.contains("application/wasm"));
+        assert!(body.starts_with(b"\0asm\x01\0\0\0"));
+    }
+
+    handle.join().expect("server thread finishes");
+}
+
+#[test]
+fn test_v020_wasm_compiler_ops_and_asset_hashing() {
+    let rust_wasm = r#"
+#[no_mangle]
+pub extern "C" fn fib(n: i32) -> i32 {
+    if n <= 1 { n } else { fib(n - 1) + fib(n - 2) }
+}
+pub extern "C" fn loop_sum(n: i32) -> i32 {
+    let mut s: i32 = 0;
+    let mut i: i32 = 1;
+    while i <= n {
+        s += i;
+        i += 1;
+    }
+    s
+}
+pub extern "C" fn scale_f64(a: i32, f: f64) -> f64 {
+    (a as f64) * f
+}
+"#;
+    let wasm_out = compile_wasm_module(rust_wasm, None).expect("compile wasm module");
+    assert_eq!(wasm_out.exported_functions.len(), 3);
+    assert!(wasm_out.wasm_bytes.starts_with(b"\0asm\x01\0\0\0"));
+
+    // Verify content-hashed build and cleanup when disabled
+    let tmp = TempDir::new("asset_hash");
+    fs::write(
+        tmp.path().join("app.toml"),
+        "[project]\nname = \"hash-app\"\n\n[app]\nmode = \"rust\"\nrenderer = \"wasm\"\n\n[build]\noutput = \"dist\"\nsource_maps = true\nasset_hashing = true\n",
+    )
+    .unwrap();
+    fs::write(
+        tmp.path().join("app.zvelte"),
+        &format!("<script lang=\"rust\" context=\"wasm\">\n{}\n</script>\n<p>{{fib(7)}}</p>\n", rust_wasm),
+    )
+    .unwrap();
+
+    let res1 = build_project(tmp.path(), "dist").expect("hashed wasm build");
+    assert!(res1.wasm_bytes > 0);
+    assert!(res1.js_filename.starts_with("app.") && res1.js_filename != "app.js");
+    assert!(tmp.path().join("dist").join(&res1.js_filename).exists());
+    assert!(tmp.path().join("dist").join(format!("{}.map", res1.js_filename)).exists());
+    assert!(!tmp.path().join("dist/app.js").exists());
+
+    // Toggle asset_hashing = false -> removes stale hashed asset cleanly
+    fs::write(
+        tmp.path().join("app.toml"),
+        "[project]\nname = \"hash-app\"\n\n[app]\nmode = \"rust\"\nrenderer = \"wasm\"\n\n[build]\noutput = \"dist\"\nsource_maps = true\nasset_hashing = false\n",
+    )
+    .unwrap();
+    let res2 = build_project(tmp.path(), "dist").expect("unhashed wasm build");
+    assert_eq!(res2.js_filename, "app.js");
+    assert!(!tmp.path().join("dist").join(&res1.js_filename).exists());
+    assert!(tmp.path().join("dist/app.js").exists());
 }

@@ -23,6 +23,7 @@ pub struct JsCodegen<'a> {
     has_slots_context: bool,
     extra_rpc_python: Vec<String>,
     extra_rpc_rust: Vec<String>,
+    extra_wasm_bridge: String,
     src_idx: usize,
     line_mappings: Vec<Option<(usize, usize)>>,
 }
@@ -41,6 +42,7 @@ impl<'a> JsCodegen<'a> {
             has_slots_context: false,
             extra_rpc_python: Vec::new(),
             extra_rpc_rust: Vec::new(),
+            extra_wasm_bridge: String::new(),
             src_idx: 0,
             line_mappings: Vec::new(),
         }
@@ -444,15 +446,37 @@ impl<'a> JsCodegen<'a> {
     fn compile_client_script(&self, code: &str) -> String {
         let mut out = String::new();
         let mut brace_depth = 0i32;
-        let mut fn_scopes: Vec<(i32, HashSet<String>, bool)> = Vec::new();
+        let mut fn_scopes: Vec<(i32, HashSet<String>, bool, bool)> = Vec::new();
+        let mut skip_effect_depth = 0i32;
 
         for raw_line in code.lines() {
             let trimmed = raw_line.trim();
+            if skip_effect_depth > 0 {
+                skip_effect_depth += Self::count_braces_outside_quotes(raw_line);
+                if skip_effect_depth < 0 {
+                    skip_effect_depth = 0;
+                }
+                continue;
+            }
             if brace_depth == 0 {
-                if trimmed.starts_with("$:") || trimmed.contains("$props()") {
+                if let Some(after_label) = trimmed.strip_prefix("$:") {
+                    let eff_delta = Self::count_braces_outside_quotes(after_label);
+                    if eff_delta > 0 {
+                        skip_effect_depth = eff_delta;
+                    }
                     continue;
                 }
-                if trimmed.starts_with("import ") && trimmed.contains(" from ") && trimmed.contains(".zvelte") {
+                if trimmed.contains("$props()") {
+                    continue;
+                }
+                if trimmed.starts_with("import ")
+                    && trimmed.contains(" from ")
+                    && (trimmed.contains(".zvelte")
+                        || trimmed.contains("'zvelte'")
+                        || trimmed.contains("\"zvelte\"")
+                        || trimmed.contains("'svelte'")
+                        || trimmed.contains("\"svelte\""))
+                {
                     continue;
                 }
                 if let Some(after_exp) = trimmed.strip_prefix("export let ") {
@@ -489,19 +513,20 @@ impl<'a> JsCodegen<'a> {
                 }
             }
 
-            // Detect function entry (`function f(a)` or `const f = (a) => {`) to track parameter locals and state mutations
-            let fn_params: Option<HashSet<String>> = if let Some(after_kw) = trimmed
+            // Detect function entry (`function f(a)`, `const f = (a) => {`, or lifecycle callbacks)
+            let fn_entry: Option<(HashSet<String>, bool)> = if let Some(after_kw) = trimmed
                 .strip_prefix("async function ")
                 .or_else(|| trimmed.strip_prefix("function "))
             {
                 if let (Some(lp), Some(rp)) = (after_kw.find('('), after_kw.find(')')) {
-                    Some(
+                    Some((
                         after_kw[lp + 1..rp]
                             .split(',')
                             .map(|p| p.split('=').next().unwrap_or("").trim().to_string())
                             .filter(|p| !p.is_empty())
                             .collect(),
-                    )
+                        true,
+                    ))
                 } else {
                     None
                 }
@@ -511,25 +536,32 @@ impl<'a> JsCodegen<'a> {
                 .is_some_and(|r| r.contains("=>") && trimmed.ends_with('{'))
             {
                 if let (Some(lp), Some(rp)) = (trimmed.find('('), trimmed.find(')')) {
-                    Some(
+                    Some((
                         trimmed[lp + 1..rp]
                             .split(',')
                             .map(|p| p.split('=').next().unwrap_or("").trim().to_string())
                             .filter(|p| !p.is_empty())
                             .collect(),
-                    )
+                        true,
+                    ))
                 } else {
-                    Some(HashSet::new())
+                    Some((HashSet::new(), true))
                 }
+            } else if (trimmed.starts_with("onMount(")
+                || trimmed.starts_with("onDestroy(")
+                || trimmed.starts_with("$effect("))
+                && Self::count_braces_outside_quotes(trimmed) > 0
+            {
+                Some((HashSet::new(), false))
             } else {
                 None
             };
 
-            if let Some(params) = fn_params {
+            if let Some((params, auto_update)) = fn_entry {
                 let next_depth = brace_depth + Self::count_braces_outside_quotes(raw_line);
                 if next_depth > brace_depth {
-                    fn_scopes.push((brace_depth, params, false));
-                    out.push_str(raw_line);
+                    fn_scopes.push((brace_depth, params, false, auto_update));
+                    out.push_str(&self.format_expr(raw_line));
                     out.push('\n');
                     brace_depth = next_depth;
                     continue;
@@ -537,7 +569,7 @@ impl<'a> JsCodegen<'a> {
             }
 
             let mut active_locals = HashSet::new();
-            for (_, params, _) in &fn_scopes {
+            for (_, params, _, _) in &fn_scopes {
                 active_locals.extend(params.iter().cloned());
             }
 
@@ -554,7 +586,7 @@ impl<'a> JsCodegen<'a> {
                         .take_while(|c| c.is_alphanumeric() || *c == '_')
                         .collect();
                     if !name.is_empty() {
-                        if let Some((_, params, _)) = fn_scopes.last_mut() {
+                        if let Some((_, params, _, _)) = fn_scopes.last_mut() {
                             params.insert(name);
                         }
                     }
@@ -565,11 +597,11 @@ impl<'a> JsCodegen<'a> {
             let closing_fn = delta < 0
                 && fn_scopes
                     .last()
-                    .is_some_and(|(entry_d, _, _)| brace_depth + delta <= *entry_d);
+                    .is_some_and(|(entry_d, _, _, _)| brace_depth + delta <= *entry_d);
 
             if closing_fn && trimmed == "}" {
-                if let Some((_, _, mutated)) = fn_scopes.pop() {
-                    if mutated {
+                if let Some((_, _, mutated, auto_update)) = fn_scopes.pop() {
+                    if mutated && auto_update {
                         out.push_str("    if (typeof update === \"function\") update();\n");
                     }
                 }
@@ -580,7 +612,7 @@ impl<'a> JsCodegen<'a> {
             }
 
             let rewritten = self.format_expr_with_locals(raw_line, &active_locals);
-            if let Some((_, _, mutated)) = fn_scopes.last_mut() {
+            if let Some((_, _, mutated, _)) = fn_scopes.last_mut() {
                 if rewritten.contains("state.") {
                     *mutated = true;
                 }
@@ -775,7 +807,7 @@ impl<'a> JsCodegen<'a> {
         }
         self.push_js(
             &mut sb,
-            r#"  }
+            r##"  }
   __recompute_derived();
 
   let subscribers = [];
@@ -810,9 +842,112 @@ impl<'a> JsCodegen<'a> {
     }
   }
 
-"#,
+  // Zvelte v0.2.0 Security, Transitions & Lifecycle Runtime
+  function __safeUrl(url) {
+    if (url == null) return "";
+    const s = String(url).trim();
+    const compact = s.replace(/[\s\u0000-\u001F]+/g, "").toLowerCase();
+    if (compact.startsWith("javascript:") || compact.startsWith("vbscript:") || compact.startsWith("data:text/html")) {
+      return "#blocked";
+    }
+    return s;
+  }
+  function __sanitizeHtml(raw) {
+    if (raw == null) return "";
+    let out = String(raw);
+    out = out.replace(/<\s*(script|iframe|object|embed|link|meta)[^>]*>[\s\S]*?<\s*\/\s*\1\s*>/gi, "");
+    out = out.replace(/<\s*(script|iframe|object|embed|link|meta)[^>]*\/?\s*>/gi, "");
+    out = out.replace(/\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, "");
+    out = out.replace(/(href|src|action|formaction)\s*=\s*(["'])\s*(?:javascript|vbscript|data\s*:\s*text\/html):[\s\S]*?\2/gi, "$1=\"#blocked\"");
+    out = out.replace(/(href|src|action|formaction)\s*=\s*(?:javascript|vbscript|data\s*:\s*text\/html):[^\s>]*/gi, "$1=\"#blocked\"");
+    return out;
+  }
+  function __zvelte_transition(el, kind, dir, opts) {
+    opts = opts || {};
+    const duration = typeof opts.duration === "number" ? opts.duration : 220;
+    const x = typeof opts.x === "number" ? opts.x : 0;
+    const y = typeof opts.y === "number" ? opts.y : (kind === "fly" ? 16 : 0);
+    const startScale = typeof opts.start === "number" ? opts.start : 0.92;
+    const isOut = dir === "out";
+    let from = { opacity: 0 };
+    let to = { opacity: 1 };
+    if (kind === "fly") {
+      from = { opacity: 0, transform: "translate(" + x + "px," + y + "px)" };
+      to = { opacity: 1, transform: "translate(0px,0px)" };
+    } else if (kind === "scale") {
+      from = { opacity: 0, transform: "scale(" + startScale + ")" };
+      to = { opacity: 1, transform: "scale(1)" };
+    } else if (kind === "slide") {
+      from = { opacity: 0, transform: "translateY(-8px)" };
+      to = { opacity: 1, transform: "translateY(0px)" };
+    }
+    const frames = isOut ? [to, from] : [from, to];
+    if (el && typeof el.animate === "function") {
+      try { return el.animate(frames, { duration: duration, easing: "ease-out", fill: "both" }); } catch (_) {}
+    }
+    if (el && el.style) {
+      el.style.transition = "opacity " + duration + "ms ease, transform " + duration + "ms ease";
+      el.style.opacity = isOut ? "0" : "1";
+    }
+    return null;
+  }
+  let __root_mounted = false;
+  const __post_mount_queue = [];
+  function __schedule_mount(fn) {
+    if (__root_mounted) fn();
+    else __post_mount_queue.push(fn);
+  }
+  function __flush_post_mounts() {
+    __root_mounted = true;
+    while (__post_mount_queue.length > 0) {
+      const f = __post_mount_queue.shift();
+      try { f(); } catch (e) { console.error("[Zvelte Lifecycle Error]", e); }
+    }
+  }
+  const __mount_callbacks = [];
+  const __destroy_callbacks = [];
+  function onMount(fn) { __mount_callbacks.push(fn); }
+  function onDestroy(fn) { __destroy_callbacks.push(fn); }
+  function $effect(fn) {
+    let __c = null;
+    let __init_done = false;
+    const __run = function() {
+      __init_done = true;
+      if (typeof __c === "function") { try { __c(); } catch (_) {} }
+      __c = fn();
+    };
+    __on_scope_cleanup(function() {
+      if (typeof __c === "function") { try { __c(); } catch (_) {} }
+      __c = null;
+    });
+    subscribe(__run);
+    if (__root_mounted) __schedule_mount(function() { if (!__init_done) __run(); });
+  }
+  __schedule_mount(function() {
+    while (__mount_callbacks.length > 0) {
+      const mf = __mount_callbacks.shift();
+      const cleanup = mf();
+      if (typeof cleanup === "function") __destroy_callbacks.push(cleanup);
+    }
+  });
+  function __run_destroys() {
+    while (__destroy_callbacks.length > 0) {
+      const df = __destroy_callbacks.pop();
+      try { df(); } catch (_) {}
+    }
+  }
+  if (typeof window !== "undefined" && window && typeof window.addEventListener === "function") {
+    window.addEventListener("beforeunload", __run_destroys);
+  }
+
+"##,
             None,
         );
+
+        // Inject compiled WebAssembly runtime bridge if `<script context="wasm">` is present
+        if !self.extra_wasm_bridge.trim().is_empty() {
+            self.push_js(&mut sb, &self.extra_wasm_bridge.clone(), None);
+        }
 
         // Check for server/native RPC scripts across root + imported components
         let mut py_rpc_names: Vec<String> = Vec::new();
@@ -840,6 +975,7 @@ impl<'a> JsCodegen<'a> {
         }
 
         if !py_rpc_names.is_empty() || !rs_rpc_names.is_empty() {
+            let has_py = !py_rpc_names.is_empty();
             self.push_js(
                 &mut sb,
                 r#"  // Zvelte Server & Native RPC Bridge
@@ -863,11 +999,84 @@ impl<'a> JsCodegen<'a> {
   }
   window.__zvelte_rpc = __zvelte_rpc;
 
+  async function __zvelte_rpc_stream(method, params, onChunk) {
+    const response = await fetch("/api/rpc/stream", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ method: method, params: params || [], stream: true })
+    });
+    if (!response.body || typeof response.body.getReader !== "function") {
+      const text = typeof response.text === "function" ? await response.text() : "";
+      let acc = "";
+      for (const line of text.split(/\r?\n/)) {
+        const trimmed = line.trim();
+        if (!trimmed.startsWith("data:")) continue;
+        const payload = JSON.parse(trimmed.slice(5).trim());
+        if (payload.error) throw new Error(payload.error);
+        if (Object.prototype.hasOwnProperty.call(payload, "chunk")) {
+          const chunkStr = payload.chunk != null ? String(payload.chunk) : "";
+          acc += chunkStr;
+          if (typeof onChunk === "function") { onChunk(payload.chunk, acc); update(); }
+        }
+      }
+      return acc;
+    }
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    let fullText = "";
+    while (true) {
+      const step = await reader.read();
+      if (step.done) break;
+      buffer += decoder.decode(step.value, { stream: true });
+      const frames = buffer.split("\n\n");
+      buffer = frames.pop() || "";
+      for (const frame of frames) {
+        for (const rawLine of frame.split(/\r?\n/)) {
+          const line = rawLine.trim();
+          if (!line.startsWith("data:")) continue;
+          const payload = JSON.parse(line.slice(5).trim());
+          if (payload.error) throw new Error(payload.error);
+          if (Object.prototype.hasOwnProperty.call(payload, "chunk")) {
+            const c = payload.chunk != null ? String(payload.chunk) : "";
+            fullText += c;
+            if (typeof onChunk === "function") { onChunk(payload.chunk, fullText); update(); }
+          }
+        }
+      }
+    }
+    return fullText;
+  }
+  window.__zvelte_rpc_stream = __zvelte_rpc_stream;
+
 "#,
                 None,
             );
 
-            for fn_name in py_rpc_names.into_iter().chain(rs_rpc_names.into_iter()) {
+            for fn_name in &py_rpc_names {
+                self.push_js(
+                    &mut sb,
+                    &format!(
+                        r#"  async function {}(...args) {{
+    return await __zvelte_rpc("{}", args);
+  }}
+  async function {}_stream(...args) {{
+    const cb = typeof args[args.length - 1] === "function" ? args.pop() : null;
+    return await __zvelte_rpc_stream("{}", args, cb);
+  }}
+  window.{} = {};
+  window.{}_stream = {}_stream;
+
+"#,
+                        fn_name, fn_name, fn_name, fn_name, fn_name, fn_name, fn_name, fn_name
+                    ),
+                    None,
+                );
+            }
+            if has_py {
+                // Native Rust FFI wrappers (already emitted cleanly below)
+            }
+            for fn_name in rs_rpc_names {
                 self.push_js(
                     &mut sb,
                     &format!(
@@ -901,6 +1110,16 @@ impl<'a> JsCodegen<'a> {
             }
         }
 
+        // Emit statement-level `$: { ... }` / `$: stmt;` reactive effects
+        for eff in &self.component.effects {
+            let formatted = self.compile_client_effect_block(&eff.code);
+            self.push_js(
+                &mut sb,
+                &format!("  $effect(function() {{\n{}\n  }});\n", formatted),
+                Some(eff.line),
+            );
+        }
+
         self.push_js(
             &mut sb,
             r#"  document.addEventListener("DOMContentLoaded", function() {
@@ -929,9 +1148,51 @@ impl<'a> JsCodegen<'a> {
             );
         }
 
-        self.push_js(&mut sb, "  });\n})();\n", None);
+        self.push_js(
+            &mut sb,
+            "    __flush_post_mounts();\n    update();\n  });\n})();\n",
+            None,
+        );
 
         sb
+    }
+
+    fn compile_client_effect_block(&self, code: &str) -> String {
+        let trimmed = code.trim();
+        let body = if trimmed.starts_with('{') && trimmed.ends_with('}') && trimmed.len() >= 2 {
+            trimmed[1..trimmed.len() - 1].trim()
+        } else {
+            trimmed
+        };
+        let compiled = self.compile_client_script(body);
+        compiled
+            .lines()
+            .map(|l| format!("    {}", l))
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
+    fn is_url_attr(name: &str) -> bool {
+        matches!(
+            name.to_ascii_lowercase().as_str(),
+            "href" | "src" | "action" | "formaction"
+        )
+    }
+
+    fn sanitize_url_literal(val: &str) -> String {
+        let compact: String = val
+            .chars()
+            .filter(|c| !c.is_whitespace() && !c.is_control())
+            .collect::<String>()
+            .to_ascii_lowercase();
+        if compact.starts_with("javascript:")
+            || compact.starts_with("vbscript:")
+            || compact.starts_with("data:text/html")
+        {
+            "#blocked".to_string()
+        } else {
+            val.to_string()
+        }
     }
 
     fn emit_node(&mut self, sb: &mut String, node: &Node) -> String {
@@ -954,7 +1215,7 @@ impl<'a> JsCodegen<'a> {
                     );
                 }
 
-                // Attributes
+                // Attributes (with automatic XSS URL protocol filtering on href/src/action/formaction)
                 for attr in &node.attributes {
                     let expand_attr = self.expand_variant_groups
                         && (attr.name == "class"
@@ -963,6 +1224,7 @@ impl<'a> JsCodegen<'a> {
                                 &attr.name,
                             ));
                     let attr_name_esc = Self::escape_js_string(&attr.name);
+                    let is_url = Self::is_url_attr(&attr.name);
 
                     if attr.value.starts_with('{') && attr.value.ends_with('}') && attr.value.len() >= 2 {
                         let expr = &attr.value[1..attr.value.len() - 1];
@@ -972,11 +1234,16 @@ impl<'a> JsCodegen<'a> {
                             expr.to_string()
                         };
                         let formatted = self.format_expr(&normalized_expr);
+                        let emitted_val = if is_url {
+                            format!("__safeUrl({})", formatted)
+                        } else {
+                            formatted
+                        };
                         self.push_js(
                             sb,
                             &format!(
                                 "    {}.setAttribute(\"{}\", {});\n",
-                                el_var, attr_name_esc, formatted
+                                el_var, attr_name_esc, emitted_val
                             ),
                             Some(node.line),
                         );
@@ -984,15 +1251,20 @@ impl<'a> JsCodegen<'a> {
                             sb,
                             &format!(
                                 "    subscribe(() => {{ {}.setAttribute(\"{}\", {}); }});\n",
-                                el_var, attr_name_esc, formatted
+                                el_var, attr_name_esc, emitted_val
                             ),
                             Some(node.line),
                         );
                     } else {
-                        let val = if expand_attr && !attr.value.is_empty() {
+                        let raw_val = if expand_attr && !attr.value.is_empty() {
                             crate::compiler::unocss::expand_variant_groups(&attr.value)
                         } else {
                             attr.value.clone()
+                        };
+                        let val = if is_url {
+                            Self::sanitize_url_literal(&raw_val)
+                        } else {
+                            raw_val
                         };
                         self.push_js(
                             sb,
@@ -1071,7 +1343,10 @@ impl<'a> JsCodegen<'a> {
                 let mut client_funcs = std::collections::HashMap::new();
                 for script in &self.component.scripts {
                     if script.lang == ScriptLang::Python && script.context == ScriptContext::Server {
-                        rpc_funcs.extend(Self::extract_python_function_names(&script.code));
+                        for n in Self::extract_python_function_names(&script.code) {
+                            rpc_funcs.insert(format!("{}_stream", n));
+                            rpc_funcs.insert(n);
+                        }
                     } else if script.lang == ScriptLang::Rust && script.context == ScriptContext::Native {
                         rpc_funcs.extend(Self::extract_rust_function_names(&script.code));
                     } else if script.lang == ScriptLang::Js && script.context == ScriptContext::Client {
@@ -1081,7 +1356,10 @@ impl<'a> JsCodegen<'a> {
                     }
                 }
                 for code in &self.extra_rpc_python {
-                    rpc_funcs.extend(Self::extract_python_function_names(code));
+                    for n in Self::extract_python_function_names(code) {
+                        rpc_funcs.insert(format!("{}_stream", n));
+                        rpc_funcs.insert(n);
+                    }
                 }
                 for code in &self.extra_rpc_rust {
                     rpc_funcs.extend(Self::extract_rust_function_names(code));
@@ -1149,6 +1427,81 @@ impl<'a> JsCodegen<'a> {
                         &format!("    {}.appendChild({});\n", el_var, child_var),
                         Some(child.line),
                     );
+                }
+
+                // Actions (`use:action={param}`)
+                for act in &node.actions {
+                    let act_var = self.next_var("__act");
+                    let param_expr = act
+                        .param
+                        .as_deref()
+                        .map(|p| self.format_expr(p))
+                        .unwrap_or_else(|| "undefined".to_string());
+                    self.push_js(
+                        sb,
+                        &format!(
+                            "    const {} = typeof {} === \"function\" ? {}({}, {}) : null;\n",
+                            act_var, act.name, act.name, el_var, param_expr
+                        ),
+                        Some(act.line),
+                    );
+                    if act.param.is_some() {
+                        self.push_js(
+                            sb,
+                            &format!(
+                                "    subscribe(function() {{ if ({} && typeof {}.update === \"function\") {}.update({}); }});\n",
+                                act_var, act_var, act_var, param_expr
+                            ),
+                            Some(act.line),
+                        );
+                    }
+                    self.push_js(
+                        sb,
+                        &format!(
+                            "    __on_scope_cleanup(function() {{ if ({} && typeof {}.destroy === \"function\") {}.destroy(); }});\n",
+                            act_var, act_var, act_var
+                        ),
+                        Some(act.line),
+                    );
+                }
+
+                // Transitions (`transition:fade`, `in:fly`, `out:scale`)
+                for tr in &node.transitions {
+                    let opts_expr = tr
+                        .params
+                        .as_deref()
+                        .map(|p| self.format_expr(p))
+                        .unwrap_or_else(|| "null".to_string());
+                    let k_esc = Self::escape_js_string(&tr.kind);
+                    let d_esc = Self::escape_js_string(&tr.direction);
+                    self.push_js(
+                        sb,
+                        &format!(
+                            "    {}.setAttribute(\"data-zvelte-transition\", \"{}\");\n",
+                            el_var, k_esc
+                        ),
+                        Some(tr.line),
+                    );
+                    if tr.direction != "out" {
+                        self.push_js(
+                            sb,
+                            &format!(
+                                "    __zvelte_transition({}, \"{}\", \"in\", {});\n",
+                                el_var, k_esc, opts_expr
+                            ),
+                            Some(tr.line),
+                        );
+                    }
+                    if tr.direction == "out" || tr.direction == "both" {
+                        self.push_js(
+                            sb,
+                            &format!(
+                                "    __on_scope_cleanup(function() {{ __zvelte_transition({}, \"{}\", \"{}\", {}); }});\n",
+                                el_var, k_esc, d_esc, opts_expr
+                            ),
+                            Some(tr.line),
+                        );
+                    }
                 }
 
                 el_var
@@ -1384,6 +1737,128 @@ impl<'a> JsCodegen<'a> {
                 self.push_js(sb, "    }\n", Some(node.line));
                 slot_var
             }
+            NodeType::RawHtml => {
+                let html_cont = self.next_var("html_cont");
+                let formatted = self.format_expr(&node.content);
+                self.push_js(
+                    sb,
+                    &format!("    const {} = document.createElement(\"span\");\n", html_cont),
+                    Some(node.line),
+                );
+                self.push_js(
+                    sb,
+                    &format!("    {}.style.display = \"contents\";\n", html_cont),
+                    Some(node.line),
+                );
+                self.push_js(
+                    sb,
+                    &format!("    {}.innerHTML = __sanitizeHtml({});\n", html_cont, formatted),
+                    Some(node.line),
+                );
+                self.push_js(
+                    sb,
+                    &format!(
+                        "    subscribe(() => {{ {}.innerHTML = __sanitizeHtml({}); }});\n",
+                        html_cont, formatted
+                    ),
+                    Some(node.line),
+                );
+                html_cont
+            }
+            NodeType::AwaitBlock => {
+                let await_cont = self.next_var("await_cont");
+                let scope_var = self.next_var("__scope");
+                let tok_var = self.next_var("__await_tok");
+                let has_var = self.next_var("__await_has");
+                let last_var = self.next_var("__await_last");
+                let check_fn = self.next_var("__check_await");
+                let prev_scope = self.next_var("__prev_scope");
+
+                self.push_js(sb, &format!("    const {} = document.createElement(\"span\");\n", await_cont), Some(node.line));
+                self.push_js(sb, &format!("    {}.style.display = \"contents\";\n", await_cont), Some(node.line));
+                self.push_js(sb, &format!("    const {} = __curr_scope + \"/await_\" + (++__scope_seq);\n", scope_var), Some(node.line));
+                self.push_js(sb, &format!("    let {} = 0;\n", tok_var), Some(node.line));
+                self.push_js(sb, &format!("    let {} = false;\n", has_var), Some(node.line));
+                self.push_js(sb, &format!("    let {} = undefined;\n", last_var), Some(node.line));
+
+                let await_expr = node.await_expr.as_deref().unwrap_or("Promise.resolve(undefined)");
+                let formatted_prom = self.format_expr(await_expr);
+                let val_ident = node.then_binding.as_deref().unwrap_or("__await_val");
+                let err_ident = node.catch_binding.as_deref().unwrap_or("__await_err");
+
+                self.push_js(sb, &format!("    function {}_render_then(__resolved_val) {{\n", check_fn), Some(node.line));
+                self.push_js(sb, &format!("      __clear_scope({});\n", scope_var), Some(node.line));
+                self.push_js(sb, &format!("      const {} = __curr_scope;\n", prev_scope), Some(node.line));
+                self.push_js(sb, &format!("      __curr_scope = {};\n", scope_var), Some(node.line));
+                self.push_js(sb, "      try {\n", Some(node.line));
+                self.push_js(sb, &format!("        {}.innerHTML = \"\";\n", await_cont), Some(node.line));
+                self.push_js(sb, &format!("        const {} = __resolved_val;\n", val_ident), Some(node.line));
+                self.local_vars.push(val_ident.to_string());
+                for child in &node.consequent {
+                    let cv = self.emit_node(sb, child);
+                    self.push_js(sb, &format!("        {}.appendChild({});\n", await_cont, cv), Some(child.line));
+                }
+                self.local_vars.pop();
+                self.push_js(sb, &format!("      }} finally {{ __curr_scope = {}; }}\n", prev_scope), Some(node.line));
+                self.push_js(sb, "    }\n", Some(node.line));
+
+                self.push_js(sb, &format!("    function {}_render_catch(__rejected_err) {{\n", check_fn), Some(node.line));
+                self.push_js(sb, &format!("      __clear_scope({});\n", scope_var), Some(node.line));
+                self.push_js(sb, &format!("      const {} = __curr_scope;\n", prev_scope), Some(node.line));
+                self.push_js(sb, &format!("      __curr_scope = {};\n", scope_var), Some(node.line));
+                self.push_js(sb, "      try {\n", Some(node.line));
+                self.push_js(sb, &format!("        {}.innerHTML = \"\";\n", await_cont), Some(node.line));
+                self.push_js(sb, &format!("        const {} = __rejected_err;\n", err_ident), Some(node.line));
+                self.local_vars.push(err_ident.to_string());
+                for child in &node.alternate {
+                    let cv = self.emit_node(sb, child);
+                    self.push_js(sb, &format!("        {}.appendChild({});\n", await_cont, cv), Some(child.line));
+                }
+                self.local_vars.pop();
+                self.push_js(sb, &format!("      }} finally {{ __curr_scope = {}; }}\n", prev_scope), Some(node.line));
+                self.push_js(sb, "    }\n", Some(node.line));
+
+                self.push_js(sb, &format!("    function {}_render_pending() {{\n", check_fn), Some(node.line));
+                self.push_js(sb, &format!("      __clear_scope({});\n", scope_var), Some(node.line));
+                self.push_js(sb, &format!("      const {} = __curr_scope;\n", prev_scope), Some(node.line));
+                self.push_js(sb, &format!("      __curr_scope = {};\n", scope_var), Some(node.line));
+                self.push_js(sb, "      try {\n", Some(node.line));
+                self.push_js(sb, &format!("        {}.innerHTML = \"\";\n", await_cont), Some(node.line));
+                for child in &node.children {
+                    let cv = self.emit_node(sb, child);
+                    self.push_js(sb, &format!("        {}.appendChild({});\n", await_cont, cv), Some(child.line));
+                }
+                self.push_js(sb, &format!("      }} finally {{ __curr_scope = {}; }}\n", prev_scope), Some(node.line));
+                self.push_js(sb, "    }\n", Some(node.line));
+
+                self.push_js(
+                    sb,
+                    &format!(
+                        r#"    function {0}() {{
+      const __next = {1};
+      if ({2} && __next === {3}) return;
+      {2} = true;
+      {3} = __next;
+      const __my_tok = ++{4};
+      if (__next && typeof __next.then === "function") {{
+        {0}_render_pending();
+        __next.then(
+          function(__v) {{ if (__my_tok === {4}) {0}_render_then(__v); }},
+          function(__e) {{ if (__my_tok === {4}) {0}_render_catch(__e); }}
+        );
+      }} else {{
+        {0}_render_then(__next);
+      }}
+    }}
+    {0}();
+    subscribe({0});
+"#,
+                        check_fn, formatted_prom, has_var, last_var, tok_var
+                    ),
+                    Some(node.line),
+                );
+                await_cont
+            }
         }
     }
 
@@ -1535,6 +2010,10 @@ impl<'a> JsCodegen<'a> {
     const __comp_root = document.createElement("span");
     __comp_root.style.display = "contents";
     const __cleanups = [];
+    const __mount_callbacks = [];
+    const __destroy_callbacks = [];
+    function onMount(fn) {{ __mount_callbacks.push(fn); }}
+    function onDestroy(fn) {{ __destroy_callbacks.push(fn); }}
     function __on_scope_cleanup(fn) {{
       __cleanups.push({{ fn: fn, scope: __curr_scope }});
     }}
@@ -1543,6 +2022,21 @@ impl<'a> JsCodegen<'a> {
     let __scope_seq = 0;
     let __updating = false;
     let __syncing_props = false;
+    function $effect(fn) {{
+      let __c = null;
+      let __init_done = false;
+      const __run = function() {{
+        __init_done = true;
+        if (typeof __c === "function") {{ try {{ __c(); }} catch (_) {{}} }}
+        __c = fn();
+      }};
+      __on_scope_cleanup(function() {{
+        if (typeof __c === "function") {{ try {{ __c(); }} catch (_) {{}} }}
+        __c = null;
+      }});
+      subscribe(__run);
+      if (__root_mounted) __schedule_mount(function() {{ if (!__init_done) __run(); }});
+    }}
     const state = {{
 "#,
                 fn_name
@@ -1641,6 +2135,15 @@ impl<'a> JsCodegen<'a> {
             }
         }
 
+        for eff in &self.component.effects {
+            let formatted = self.compile_client_effect_block(&eff.code);
+            self.push_js(
+                &mut sb,
+                &format!("    $effect(function() {{\n{}\n    }});\n", formatted),
+                Some(eff.line),
+            );
+        }
+
         let root_nodes = self.component.root_nodes.clone();
         for node in &root_nodes {
             let node_var = self.emit_node(&mut sb, node);
@@ -1653,7 +2156,17 @@ impl<'a> JsCodegen<'a> {
 
         self.push_js(
             &mut sb,
-            r#"    return {
+            r#"    __schedule_mount(function() {
+      let __ran = false;
+      while (__mount_callbacks.length > 0) {
+        __ran = true;
+        const mf = __mount_callbacks.shift();
+        const cleanup = mf();
+        if (typeof cleanup === "function") __destroy_callbacks.push(cleanup);
+      }
+      if (__ran) update();
+    });
+    return {
       el: __comp_root,
       setProp: function(k, v) {
         if (state[k] === v) return;
@@ -1666,6 +2179,10 @@ impl<'a> JsCodegen<'a> {
         }
       },
       destroy: function() {
+        while (__destroy_callbacks.length > 0) {
+          const df = __destroy_callbacks.pop();
+          try { df(); } catch (_) {}
+        }
         __clear_scope("root");
         subscribers = [];
       }
@@ -1689,6 +2206,26 @@ impl<'a> JsCodegen<'a> {
         minify: bool,
         emit_source_map: bool,
     ) -> CodegenOutput {
+        Self::generate_graph_bundle_with_wasm(
+            project_name,
+            graph,
+            styles,
+            unocss_cfg,
+            minify,
+            emit_source_map,
+            "",
+        )
+    }
+
+    pub fn generate_graph_bundle_with_wasm(
+        project_name: &str,
+        graph: &ResolvedComponentGraph,
+        styles: &UnifiedCssOutput,
+        unocss_cfg: &UnoCssConfig,
+        minify: bool,
+        emit_source_map: bool,
+        wasm_bridge_js: &str,
+    ) -> CodegenOutput {
         let expand_groups = unocss_cfg.enabled && unocss_cfg.mode != "off" && unocss_cfg.variant_group;
         let root_loaded = &graph.components[0];
 
@@ -1710,6 +2247,7 @@ impl<'a> JsCodegen<'a> {
         root_gen.component_map = root_loaded.child_imports.clone();
         root_gen.extra_rpc_python = all_py.clone();
         root_gen.extra_rpc_rust = all_rs.clone();
+        root_gen.extra_wasm_bridge = wasm_bridge_js.to_string();
         if !root_loaded.component.styles.trim().is_empty() {
             root_gen.scope_attr = Some(root_loaded.scope_attr.clone());
         }

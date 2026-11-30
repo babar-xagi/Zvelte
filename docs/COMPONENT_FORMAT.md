@@ -44,14 +44,15 @@ Attributes on `<script>` are optional and default sensibly:
 | `<script>` | JavaScript | Client | Browser-side client script. |
 | `<script context="server">` | Python | Server | Shorthand defaulting to Python server. |
 | `<script lang="rust">` *(optional)* | Rust | Native (`cdylib`) | Optional native C-ABI module (`pub extern "C" fn`) compiled via `rustc` and linked into Python via `ctypes` (`mode = "hybrid"` or `"rust"`). |
+| `<script lang="rust" context="wasm">` | Rust | WebAssembly (`wasm32`) | Compiles `pub extern "C" fn` functions to executable `app.wasm` (`rustc --target wasm32-unknown-unknown` or built-in zero-dep `.wasm` emitter) wrapped for browser JS (`v0.2.0+`). |
 
 ### Safe Automatic State Extraction
 Top-level literal assignments in `<script lang="python">` (e.g., `name = "Babar"`, `count = 0`, `flag = True`, `items = ["a", "b"]`) automatically become client reactive state.
 
 Runtime server expressions (e.g., `GEMINI_KEY = os.getenv("GEMINI_API_KEY", "")` or `db = connect(...)`) are intentionally **skipped** from client state extraction so server secrets and Python APIs never leak into browser `app.js`.
 
-### Python RPC Bridge (`POST /api/rpc`)
-Top-level `def fn(...)` / `async def fn(...)` declarations in `<script lang="python">` automatically expose matching `async function fn(...args)` proxies in browser JavaScript. Python `async def` coroutines run automatically via `asyncio.run(...)` inside `worker.py`, event assignments like `click={summary = get_info()}` automatically `await` direct RPC results before updating DOM state, and `.then(...)` chains remain fully supported.
+### Python RPC & SSE Streaming (`POST /api/rpc` & `POST /api/rpc/stream`)
+Top-level `def fn(...)` / `async def fn(...)` declarations in `<script lang="python">` automatically expose matching `async function fn(...args)` proxies plus `<fn>_stream(...args, onChunk)` SSE streaming helpers in browser JavaScript. Python `async def` coroutines run via `asyncio.run(...)`, sync/async Python generators (`yield`) stream chunk-by-chunk over Server-Sent Events (`text/event-stream`), and `.then(...)` chains remain supported.
 
 ---
 
@@ -70,14 +71,25 @@ todos: []string = ["Learn Python", "Build with Zvelte"]
 
 **Supported Types:** `i32`, `i64`, `u32`, `u64`, `f32`, `f64`, `bool`, `string`, `any`, `list`, `dict`, `object`, `array`, and slice annotations like `[]string`, `[]i32`.
 
-### Reactive Computed Values (`$:`)
-Inside client `<script>` blocks, declare Svelte-style reactive derived values and stateful helpers:
+### Reactive Computed Values (`$:`), Effects & Lifecycle Hooks (`onMount`, `onDestroy`)
+Inside client `<script>` blocks, declare Svelte-style reactive derived values, `$:` side-effect blocks, `$effect(...)`, and component lifecycle callbacks:
 
 ```html
 <script>
+import { onMount, onDestroy } from 'zvelte';
+
 let count = 1;
 $: doubled = count * 2;
+$: {
+    console.log("count changed:", count);
+}
 function inc() { count += 1; }
+
+onMount(() => {
+    console.log("mounted!");
+    return () => console.log("cleanup on unmount");
+});
+onDestroy(() => console.log("destroyed"));
 </script>
 
 <button on:click={inc}>Double of {count} is {doubled}</button>
@@ -132,6 +144,30 @@ Supported events include `click`, `input`, `change`, `submit`, `keydown`, `keyup
 <input type="text" bind:value={user_name} />
 <input type="checkbox" bind:checked={is_done} />
 ```
+
+### Async Control (`{#await}`) & Sanitized HTML (`{@html}`) (`v0.2.0+`)
+```html
+{#await fetch_profile(userId)}
+    <p>Loading profile...</p>
+{:then profile}
+    <p>Welcome, {profile}!</p>
+{:catch err}
+    <p class="text-rose-400">Error: {err}</p>
+{/await}
+
+<!-- Or shorthand: -->
+{#await fetch_profile(userId) then profile}
+    <div>{@html sanitizedBio}</div>
+{/await}
+```
+> 🛡️ **XSS Hardening (`v0.2.0+`):** `{@html expr}` runs `__sanitizeHtml(...)` automatically (removing `<script>`, `<iframe>`, `<object>`, `<embed>`, inline `on*=` attributes, and unsafe URLs), and URL attributes (`href`, `src`, `action`, `formaction`) filter `javascript:`, `vbscript:`, and `data:text/html` to `#blocked`.
+
+### Element Actions (`use:*`) & Transitions (`transition:*` / `in:*` / `out:*`) (`v0.2.0+`)
+```html
+<div use:tooltip={tipText} transition:fade={{ duration: 200 }}>Hover me</div>
+<p in:fly={{ y: 12 }} out:scale>Animated element</p>
+```
+Built-in transitions include `fade`, `fly`, `scale`, and `slide` (using Web Animations `el.animate(...)` with automatic CSS fallback). Actions support `{ update(next), destroy() }` lifecycles.
 
 ---
 

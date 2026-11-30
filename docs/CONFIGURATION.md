@@ -15,7 +15,7 @@ entry = "app.zvelte"
 [app]
 target = "web"
 mode = "python"              # Options: "python", "rust", "hybrid"
-renderer = "js"              # Currently active: "js" ("wasm" planned)
+renderer = "js"              # Options: "js", "wasm", "auto"
 strict = true
 
 [python]
@@ -53,6 +53,7 @@ cache = ".zvelte"
 optimization = "release"
 minify = false
 source_maps = true
+asset_hashing = false        # Set true to emit content-hashed app.<8hex>.js + .map
 ```
 
 ---
@@ -130,7 +131,8 @@ source_maps = true
 | `cache` | string | `".zvelte"` | Cache directory removed on `zvelte clean`. |
 | `optimization` | string | `"release"` | Build optimization label. |
 | `minify` | bool | `false` | Strips blank lines, comments, and leading whitespace in built HTML/CSS/JS outputs when `true`. |
-| `source_maps` | bool | `true` | Emits ECMA-426 Base64 VLQ Source Map v3 (`app.js.map`) + `//# sourceMappingURL=app.js.map` for multi-file debugging (`v0.1.0+`). |
+| `source_maps` | bool | `true` | Emits ECMA-426 Base64 VLQ Source Map v3 (`app.js.map`) + `//# sourceMappingURL=...` for multi-file debugging (`v0.1.0+`). |
+| `asset_hashing` | bool | `false` | Emits cache-busted content-hashed `app.<8hex>.js` + `.js.map` and rewrites `<script src>` automatically (`v0.2.0+`). |
 
 > [!NOTE]
 > `#` comments inside TOML files work at line starts and unquoted value ends while preserving literal `#` characters inside single- or double-quoted strings (e.g. `name = "Brand #1"`). Legacy `[zig]` / `zig_acceleration` keys are also accepted for backward compatibility.

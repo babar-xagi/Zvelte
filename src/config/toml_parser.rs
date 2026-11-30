@@ -145,6 +145,7 @@ pub fn parse_app_toml(source: &str) -> Result<AppConfig, TomlError> {
                     "optimization" => config.build.optimization = val_unquoted.to_string(),
                     "minify" => config.build.minify = val_unquoted == "true",
                     "source_maps" => config.build.source_maps = val_unquoted == "true",
+                    "asset_hashing" => config.build.asset_hashing = val_unquoted == "true",
                     _ => {}
                 },
                 "tailwind" | "style" => match key {

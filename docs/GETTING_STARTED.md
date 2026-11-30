@@ -24,7 +24,7 @@
 
 ## 🛠️ Step 1: Build & Install Zvelte
 
-Clone the repository and compile the zero-dependency Rust release binary (`~753 KB`, includes built-in Tailwind CSS & UnoCSS compilers, multi-file component bundler & source maps):
+Clone the repository and compile the zero-dependency Rust release binary (`~826 KB`, includes built-in Tailwind CSS & UnoCSS compilers, multi-file component bundler, source maps, Python SSE streaming & `wasm32` emitter):
 
 ```bash
 # 1. Clone the repository
@@ -47,7 +47,7 @@ zvelte --version
 
 Expected output:
 ```text
-zvelte version 0.1.0
+zvelte version 0.2.0
 ```
 
 ---

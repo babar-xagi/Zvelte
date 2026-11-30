@@ -127,6 +127,9 @@ fn is_builtin(name: &str) -> bool {
             | "throw"
             | "in"
             | "of"
+            | "onMount"
+            | "onDestroy"
+            | "WebAssembly"
     )
 }
 
@@ -146,6 +149,7 @@ fn extract_script_functions(script: &ScriptBlock, funcs: &mut HashSet<String>) {
                     let fn_name = r[..paren_idx].trim();
                     if !fn_name.is_empty() {
                         funcs.insert(fn_name.to_string());
+                        funcs.insert(format!("{}_stream", fn_name));
                     }
                 }
             }
@@ -160,35 +164,30 @@ fn extract_script_functions(script: &ScriptBlock, funcs: &mut HashSet<String>) {
                 }
             }
         } else if script.lang == ScriptLang::Js {
-            let rest = if let Some(stripped) = line.strip_prefix("function ") {
-                Some((stripped, false))
-            } else if let Some(stripped) = line.strip_prefix("async function ") {
-                Some((stripped, false))
-            } else if let Some(stripped) = line.strip_prefix("const ") {
-                Some((stripped, true))
-            } else if let Some(stripped) = line.strip_prefix("let ") {
-                Some((stripped, true))
-            } else {
-                None
-            };
-            if let Some((r, is_const_arrow)) = rest {
-                if is_const_arrow {
-                    if let Some(eq_idx) = r.find('=') {
-                        let rhs = r[eq_idx + 1..].trim();
-                        if rhs.starts_with("function")
-                            || rhs.starts_with("async ")
-                            || rhs.contains("=>")
-                        {
-                            let fn_name = r[..eq_idx].trim();
-                            if !fn_name.is_empty() {
-                                funcs.insert(fn_name.to_string());
-                            }
-                        }
-                    }
-                } else if let Some(paren_idx) = r.find('(') {
-                    let fn_name = r[..paren_idx].trim();
+            if let Some(after_kw) = line
+                .strip_prefix("function ")
+                .or_else(|| line.strip_prefix("async function "))
+            {
+                if let Some(paren_idx) = after_kw.find('(') {
+                    let fn_name = after_kw[..paren_idx].trim();
                     if !fn_name.is_empty() {
                         funcs.insert(fn_name.to_string());
+                    }
+                }
+            } else if !raw_line.starts_with(' ')
+                && !raw_line.starts_with('\t')
+                && !line.contains("$props()")
+            {
+                if let Some(r) = line
+                    .strip_prefix("const ")
+                    .or_else(|| line.strip_prefix("let "))
+                    .or_else(|| line.strip_prefix("var "))
+                {
+                    if let Some(eq_idx) = r.find('=') {
+                        let lhs = r[..eq_idx].split(':').next().unwrap_or("").trim();
+                        if !lhs.is_empty() && lhs.chars().all(|c| c.is_alphanumeric() || c == '_') {
+                            funcs.insert(lhs.to_string());
+                        }
                     }
                 }
             }
@@ -286,7 +285,11 @@ pub fn analyze_with_imports(
         });
     }
 
-    // 4. Validate events, bindings, conditions, each blocks, and template expressions
+    for eff in &comp.effects {
+        validate_expr_identifiers(&eff.code, &state_map, &func_set, &scope_vars, true)?;
+    }
+
+    // 4. Validate events, bindings, conditions, each/await blocks, raw html, actions, transitions, and expressions
     validate_nodes(&comp.root_nodes, &state_map, &func_set, &known_imports, &mut scope_vars)?;
 
     Ok(SemanticModel {
@@ -318,8 +321,8 @@ fn validate_nodes(
             }
         }
 
-        // Validate `{expr}` dynamic text interpolations
-        if node.node_type == NodeType::DynamicText {
+        // Validate `{expr}` dynamic text & `{@html expr}` interpolations
+        if matches!(node.node_type, NodeType::DynamicText | NodeType::RawHtml) && !node.content.trim().is_empty() {
             validate_expr_identifiers(&node.content, states, funcs, scope_vars, false)?;
         }
 
@@ -327,6 +330,27 @@ fn validate_nodes(
         for binding in &node.bindings {
             if !states.contains_key(&binding.variable) && !scope_vars.contains(&binding.variable) {
                 return Err(SemanticError::UnknownStateInBinding(binding.variable.clone()));
+            }
+        }
+
+        // Validate actions (`use:action={param}`)
+        for act in &node.actions {
+            if !funcs.contains(&act.name) && !states.contains_key(&act.name) && !is_builtin(&act.name) {
+                return Err(SemanticError::UnknownStateInEvent(act.name.clone()));
+            }
+            if let Some(ref param) = act.param {
+                validate_expr_identifiers(param, states, funcs, scope_vars, false)?;
+            }
+        }
+
+        // Validate transitions (`transition:fade`, `in:fly`, `out:scale`)
+        for tr in &node.transitions {
+            let builtin_tr = matches!(tr.kind.as_str(), "fade" | "fly" | "scale" | "slide");
+            if !builtin_tr && !funcs.contains(&tr.kind) {
+                return Err(SemanticError::UnknownStateInEvent(tr.kind.clone()));
+            }
+            if let Some(ref params) = tr.params {
+                validate_expr_identifiers(params, states, funcs, scope_vars, false)?;
             }
         }
 
@@ -338,6 +362,41 @@ fn validate_nodes(
         // Validate if condition
         if let Some(cond) = &node.condition {
             validate_expr_identifiers(cond, states, funcs, scope_vars, false)?;
+        }
+
+        // Validate await block (`{#await expr}...{:then v}...{:catch e}...{/await}`)
+        if node.node_type == NodeType::AwaitBlock {
+            if let Some(ref aexpr) = node.await_expr {
+                validate_expr_identifiers(aexpr, states, funcs, scope_vars, false)?;
+            }
+            validate_nodes(&node.children, states, funcs, imports, scope_vars)?;
+
+            let mut pushed_then = None;
+            if let Some(ref tb) = node.then_binding {
+                let was_present = scope_vars.contains(tb);
+                scope_vars.insert(tb.clone());
+                pushed_then = Some((tb.clone(), was_present));
+            }
+            validate_nodes(&node.consequent, states, funcs, imports, scope_vars)?;
+            if let Some((tb, was_present)) = pushed_then {
+                if !was_present {
+                    scope_vars.remove(&tb);
+                }
+            }
+
+            let mut pushed_catch = None;
+            if let Some(ref cb) = node.catch_binding {
+                let was_present = scope_vars.contains(cb);
+                scope_vars.insert(cb.clone());
+                pushed_catch = Some((cb.clone(), was_present));
+            }
+            validate_nodes(&node.alternate, states, funcs, imports, scope_vars)?;
+            if let Some((cb, was_present)) = pushed_catch {
+                if !was_present {
+                    scope_vars.remove(&cb);
+                }
+            }
+            continue;
         }
 
         // Validate each block (preserve any shadowed outer scope vars cleanly)

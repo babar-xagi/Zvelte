@@ -19,17 +19,18 @@
 | **`v0.0.8`** | Built-In Zero-Node UnoCSS Engine (`unocss.rs`), Attributify Mode, Nested Variant Groups, Shortcuts & `--at-apply` | **✅ Released** |
 | **`v0.0.9`** | Svelte-Parity Reactivity (`$:`, Client `<script>`, `on:event\|modifiers`, `{:else if}`, `{#each item, idx}`, Python `async def`, `await` RPC, `minify`) | **✅ Released** |
 | **`v0.1.0`** | Component Imports (`import`), Props & `<slot />`, Component-Scoped CSS & Source Maps | **✅ Released** |
-| **`v0.2.0`** | `{@html}`, `{#await}`, Lifecycle Hooks (`onMount`), `transition:*`, Python SSE Streaming & `wasm32` Target | **🎯 Next** |
+| **`v0.2.0`** | `{@html}`, `{#await}`, Lifecycle Hooks (`onMount`), `transition:*`, Python SSE Streaming & `wasm32` Target | **✅ Implemented** |
+| **`v0.3.0`** | Client-Side Router (`navigate()`, `[slug]`), SSR/SSG Pre-Rendering, WebSocket RPC & PyPI/Cargo Distribution | **🎯 Next** |
 
 ---
 
 ## ✅ What We Have Done
 
 ### 1. 🦀 Zero-Dependency Rust Core Compiler & CLI
-- [x] Standalone `std`-only Rust engine (`zvelte` & `zvelte-rs`, `752.8 KB` release binary).
+- [x] Standalone `std`-only Rust engine (`zvelte` & `zvelte-rs`, `825.9 KB` release binary).
 - [x] CLI workflow: `zvelte new`, `check`, `build`, `dev`, `clean`, `--version`, `--help`.
 - [x] Deterministic **Two-File Contract**: `zvelte new <app>` creates strictly `app.toml` and `app.zvelte` cleanly.
-- [x] Custom `[build] output`, `[build] cache`, `[build] minify = true`, `[build] source_maps = true`, and `[python] executable` wiring.
+- [x] Custom `[build] output`, `[build] cache`, `[build] minify = true`, `[build] source_maps = true`, `[build] asset_hashing = true`, and `[python] executable` wiring.
 
 ### 2. 🧩 Multi-File Component Composition, Props, Slots, Scoped CSS & Source Maps (`v0.1.0`)
 - [x] **Multi-File `.zvelte` Imports:** Transitive relative DAG resolution (`import Panel from './components/Panel.zvelte'`) with cycle & missing-file detection, merged Python/Rust RPC scripts, and live multi-file hot-reload watching.
@@ -58,18 +59,23 @@
 - [x] Full built-in UnoCSS engine (boolean & grouped Attributify `[attr]` / `[attr~="val"]`, nested `variant:(...)` expansion across CSS and DOM `setAttribute`, TOML `[unocss.shortcuts]`, preset shorthands, `--at-apply:`, `@screen`, `theme()`, and `un-` / `p-6!`).
 - [x] Zero CSS overhead when styling utilities are not used and not explicitly enabled.
 
+### 6. 🔥 Rich Svelte Directives, XSS Hardening, Python SSE & `wasm32` (`v0.2.0`)
+- [x] **Async Control & Sanitized Raw HTML:** `{#await expr}...{:then v}...{:catch e}{/await}` (including shorthand `{#await expr then v}`) with stale-promise cancellation tokens, plus `{@html expr}` with automatic `__sanitizeHtml(...)` filtering.
+- [x] **Lifecycle Hooks & Statement Effects:** `onMount(() => ...)` (with teardown return cleanup), `onDestroy(() => ...)`, `import { ... } from 'zvelte'`, and `$: { ... }` / `$effect(...)` scoped side effects.
+- [x] **Element Actions & Built-In Transitions:** `use:action[={param}]` (`update` + `destroy` hooks) and `transition:fade` / `fly` / `scale` / `slide` (`in:*` / `out:*` / WAAPI + CSS fallback).
+- [x] **XSS URL Guarding & Content Hashing:** Compile-time and runtime `__safeUrl` sanitization blocking `javascript:` / `vbscript:` / `data:text/html` on `href`/`src`/`action`/`formaction`, plus `[build] asset_hashing = true` emitting `app.<8hex>.js` + `.js.map`.
+- [x] **Python Streaming RPC (SSE):** Chunk-flushed Server-Sent Events (`POST /api/rpc/stream`) streaming sync/async Python generators (`yield`) directly to client `<fn>_stream(...)` callbacks.
+- [x] **`wasm32` Target:** `<script lang="rust" context="wasm">` and `renderer = "wasm"` compiled via `rustc --target wasm32-unknown-unknown` or Zvelte's built-in zero-dependency `.wasm` bytecode emitter (`wasm_compiler.rs`) with `WebAssembly` JS bindings and `/app.wasm` dev serving.
+
 ---
 
-## 🔭 What Is Remaining (Roadmap to `v0.2.0` & `v1.0.0`)
+## 🔭 What Is Remaining (Roadmap to `v0.3.0` & `v1.0.0`)
 
-### Priority 1 — Rich Svelte Directives & Security (`v0.2.0`)
-- [ ] **Async Control & Raw HTML Blocks:** `{#await promise}...{:then res}...{:catch err}{/await}` and `{@html sanitized_expr}`.
-- [ ] **Lifecycle Hooks & Effects:** `onMount(() => ...)`, `onDestroy(() => ...)`, and statement-level `$: { sideEffect(); }` / `$effect(...)`.
-- [ ] **Actions & Built-in Transitions:** `use:action` element lifecycle actions and `transition:fade` / `transition:fly`.
-- [ ] **XSS URL / HTML Hardening & Production Polish:** URL protocol sanitization (`href`/`src`), content-hashed assets, and full JS/CSS AST minification.
+### Priority 1 — Routing, SSR/SSG & Real-Time Duplex RPC (`v0.3.0`)
+- [ ] **Client-Side Router & Multi-Page Builds:** Built-in URL routing (`navigate()`, dynamic `[slug]` routes) and SSR/SSG HTML pre-rendering.
+- [ ] **Full Bidirectional WebSocket RPC (`ws://`):** Multiplexed real-time server push events alongside SSE streaming.
+- [ ] **Full AST JS/CSS Compression:** Identifier mangling and inline dead-code elimination when `[build] minify = true`.
 
-### Priority 2 — Python Streaming & WebAssembly (`v0.2.0+`)
-- [ ] **Python Streaming RPC (SSE / WebSocket):** Token-by-token async generator streaming from `<script lang="python">` (`yield`) for real-time AI/LLM responses and live feeds.
-- [ ] **Client-Side Router & Multi-Page Builds:** Built-in URL routing (`navigate()`, dynamic `[slug]` routes) and SSR/SSG pre-rendering.
-- [ ] **WebAssembly Target (`renderer = "wasm"` / `context="wasm"`):** Compile client reactivity and compute functions directly to `wasm32`.
-- [ ] **Dev Worker Graceful Shutdown & PyPI/Cargo Distribution:** Clean OS signal handling on Windows/Unix + prebuilt GitHub binaries.
+### Priority 2 — Ecosystem & Packaging (`v0.3.0+` -> `v1.0.0`)
+- [ ] **Rich `rustc` Wasmtime/WASI Bindings:** Extend `context="wasm"` with shared linear-memory string/JSON marshaling alongside numeric C-ABI exports.
+- [ ] **Dev Worker Graceful Shutdown & PyPI/Cargo Distribution:** Clean OS signal handling (`Ctrl-C` / `SIGTERM` on Windows/Unix) + prebuilt GitHub binaries & `pip install zvelte`.

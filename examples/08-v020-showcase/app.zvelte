@@ -1,0 +1,119 @@
+<script>
+import { onMount, onDestroy } from 'zvelte';
+
+let fibN = 8;
+let showModal = true;
+let actionHits = 0;
+let lifecycleStatus = "pending-mount";
+let effectTrace = [];
+let streamOutput = "Click Stream Tokens to stream from Python generator";
+let asyncTask = Promise.resolve("Initial async value ready!");
+let unsafeSnippet = "<b>Sanitized Safe HTML</b><script>window.__xss=1<\/script><a href=\"javascript:alert(1)\">Blocked Link</a>";
+
+$: doubleN = fibN * 2;
+$: {
+  effectTrace.push("fibN=" + fibN);
+}
+
+function makePromise(delayLabel) {
+  return new Promise(resolve => {
+    setTimeout(() => resolve("Resolved payload: " + delayLabel + " (fib=" + fib_wasm(fibN) + ")"), 25);
+  });
+}
+
+function trackElement(node, currentCount) {
+  node.setAttribute("data-action-count", String(currentCount));
+  actionHits += 1;
+  return {
+    update(nextCount) {
+      node.setAttribute("data-action-count", String(nextCount));
+    },
+    destroy() {
+      node.setAttribute("data-action-destroyed", "true");
+    }
+  };
+}
+
+onMount(() => {
+  lifecycleStatus = "mounted-ok";
+  return () => {
+    lifecycleStatus = "destroyed";
+  };
+});
+
+onDestroy(() => {
+  lifecycleStatus = "destroyed";
+});
+</script>
+
+<script lang="python" context="server">
+def stream_tokens(topic, count):
+    tokens = ["[Zvelte]", "SSE", "streaming", f"topic={topic}", f"n={count}"]
+    for idx, tok in enumerate(tokens):
+        yield tok + (" " if idx + 1 < len(tokens) else "")
+</script>
+
+<script lang="rust" context="wasm">
+#[no_mangle]
+pub extern "C" fn fib_wasm(n: i32) -> i32 {
+    if n <= 1 {
+        n
+    } else {
+        fib_wasm(n - 1) + fib_wasm(n - 2)
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn sum_loop(limit: i32) -> i32 {
+    let mut acc: i32 = 0;
+    let mut i: i32 = 1;
+    while i <= limit {
+        acc += i;
+        i += 1;
+    }
+    acc
+}
+</script>
+
+<main class="max-w-3xl mx-auto p-6 space-y-5 bg-slate-950 text-slate-100">
+  <header class="flex items-center justify-between border-b border-slate-800 pb-4">
+    <div>
+      <h1 class="text-2xl font-bold text-sky-400">Zvelte v0.2.0 Capabilities</h1>
+      <p class="text-xs text-slate-400">Lifecycle: {lifecycleStatus} · Effects ran: {effectTrace.length}</p>
+    </div>
+    <span class="px-3 py-1 rounded-full bg-emerald-500/20 text-emerald-300 text-xs font-semibold">wasm32 + SSE + Svelte v0.2</span>
+  </header>
+
+  <section class="p-4 rounded-xl bg-slate-900 border border-slate-800 space-y-3" use:trackElement={fibN}>
+    <h2 class="text-sm font-semibold text-sky-300">1. WebAssembly (`context="wasm"`) Compute</h2>
+    <p class="text-sm">fib_wasm({fibN}) = <strong>{fib_wasm(fibN)}</strong> · sum_loop({fibN}) = <strong>{sum_loop(fibN)}</strong> · x2 = {doubleN}</p>
+    <div class="flex gap-2">
+      <button class="px-3 py-1.5 rounded-lg bg-sky-500 text-white text-xs font-semibold cursor-pointer" click={fibN += 1}>Increment n</button>
+      <button class="px-3 py-1.5 rounded-lg bg-slate-800 text-slate-200 text-xs cursor-pointer" click={showModal = !showModal}>Toggle Transition Box</button>
+    </div>
+  </section>
+
+  {#if showModal}
+    <div class="p-4 rounded-xl bg-slate-900 border border-indigo-500/40" transition:fade={{ duration: 200 }}>
+      <p class="text-sm text-indigo-300">Transition box active (in/out fade + actionHits={actionHits})</p>
+      <div class="mt-2 text-xs">{@html unsafeSnippet}</div>
+      <a class="text-xs text-rose-400 underline" href="javascript:alert('xss')">XSS Link Guarded</a>
+    </div>
+  {/if}
+
+  <section class="p-4 rounded-xl bg-slate-900 border border-slate-800 space-y-2">
+    <h2 class="text-sm font-semibold text-emerald-300">2. Async Control Flow & Python SSE Streaming</h2>
+    <div class="flex gap-2">
+      <button class="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-semibold cursor-pointer" click={asyncTask = makePromise("WASM-Batch")}>Run Async Task</button>
+      <button class="px-3 py-1.5 rounded-lg bg-purple-600 text-white text-xs font-semibold cursor-pointer" click={stream_tokens_stream("ai", fibN, (chunk, full) => { streamOutput = full; })}>Stream Tokens (SSE)</button>
+    </div>
+    {#await asyncTask}
+      <p class="text-xs text-amber-300">Loading async task...</p>
+    {:then resolved}
+      <p class="text-xs text-emerald-300">{resolved}</p>
+    {:catch err}
+      <p class="text-xs text-rose-400">Error: {err}</p>
+    {/await}
+    <p class="text-xs text-purple-300">SSE Stream: {streamOutput}</p>
+  </section>
+</main>

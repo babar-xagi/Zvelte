@@ -102,6 +102,7 @@ pub struct BuildConfig {
     pub optimization: String,
     pub minify: bool,
     pub source_maps: bool,
+    pub asset_hashing: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -209,6 +210,7 @@ impl Default for AppConfig {
                 optimization: "release".to_string(),
                 minify: false,
                 source_maps: true,
+                asset_hashing: false,
             },
             tailwind: TailwindConfig::default(),
             unocss: UnoCssConfig::default(),

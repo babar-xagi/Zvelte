@@ -1,0 +1,35 @@
+[project]
+name = "v020-showcase"
+version = "0.2.0"
+entry = "app.zvelte"
+
+[app]
+target = "web"
+mode = "hybrid"
+renderer = "js"
+strict = true
+
+[python]
+enabled = true
+executable = "python3"
+version = "3.10+"
+
+[rust]
+enabled = true
+wasm_modules = true
+
+[tailwind]
+enabled = true
+preflight = true
+
+[dev]
+host = "127.0.0.1"
+port = 3008
+hot_reload = true
+
+[build]
+output = "dist"
+cache = ".zvelte"
+minify = false
+source_maps = true
+asset_hashing = true
