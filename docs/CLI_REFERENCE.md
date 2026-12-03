@@ -1,6 +1,6 @@
 # 🛠️ Zvelte CLI Reference Manual
 
-> Command-line interface documentation for `zvelte` (and its `zvelte-rs` alias).
+> Command-line interface documentation for `zvelte` (`0.2.0`, Zig core).
 
 ---
 
@@ -19,7 +19,7 @@ zvelte <command> [path]
 | `zvelte new` | `<project-name>` | Creates a new Python-first Zvelte project with strictly `app.toml` and `app.zvelte`. |
 | `zvelte check` | `[path]` | Parses `app.toml` + entry/imported `.zvelte` graph and runs semantic validation without generating outputs. |
 | `zvelte build` | `[path]` | Compiles production assets (`index.html`, `app.js`, `app.js.map`, `worker.py`) into `[build] output` (default: `dist/`). |
-| `zvelte dev` | `[path]` | Starts the Rust HTTP dev server with port fallback, multi-file hot reload watching, and CPython RPC supervisor. |
+| `zvelte dev` | `[path]` | Starts the Zig HTTP dev server with port fallback, multi-file hot reload watching, and CPython RPC supervisor. |
 | `zvelte clean` | `[path]` | Removes configured build output, cache (`.zvelte/`), and legacy `.rustby/` while preserving source files. |
 | `zvelte --version` | None | Prints `zvelte version 0.2.0`. |
 | `zvelte --help` | None | Displays usage help. |

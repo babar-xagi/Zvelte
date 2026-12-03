@@ -102,7 +102,7 @@ asset_hashing = false        # Set true to emit content-hashed app.<8hex>.js + .
 | `enabled` | bool | `true` | Enables built-in Tailwind CSS compilation (`tailwind = true` alias in `[style]`). |
 | `preflight` | bool | `true` | Emits `@layer base` Tailwind reset when Tailwind classes/directives or `[tailwind]` are present. |
 | `dark_mode` | string | `"media"` | `"media"` (`@media (prefers-color-scheme: dark)`) or `"class"` (`.dark ...`). |
-| `mode` | string | `"auto"` | `"auto"` / `"builtin"` (built-in Rust engine), `"cli"` (runs external `tailwindcss`), or `"off"`. |
+| `mode` | string | `"auto"` | `"auto"` / `"builtin"` (built-in Zig engine), `"cli"` (runs external `tailwindcss`), or `"off"`. |
 
 ### 6. `[unocss]` & `[unocss.shortcuts]`
 | Key | Type | Default | Description |
@@ -113,7 +113,7 @@ asset_hashing = false        # Set true to emit content-hashed app.<8hex>.js + .
 | `variant_group` | bool | `true` | Expands `variant:(...)` groups inside CSS rules and runtime JS `setAttribute` DOM emissions. |
 | `dark_mode` | string | `"media"` | `"media"` (`@media (prefers-color-scheme: dark)`) or `"class"` (`.dark ...`). |
 | `preset` | string | `"uno"` | Preset flavor: `"uno"`, `"wind3"`, `"wind4"`, or `"mini"`. |
-| `mode` | string | `"auto"` | `"auto"` / `"builtin"` (built-in Rust engine), `"cli"` (external `unocss` CLI), or `"off"`. |
+| `mode` | string | `"auto"` | `"auto"` / `"builtin"` (built-in Zig engine), `"cli"` (external `unocss` CLI), or `"off"`. |
 | `[unocss.shortcuts]` | key=value map | empty | Custom composable shortcut definitions (e.g., `btn = "px-4 py-2 rounded-lg"`). Alias: `[shortcuts]`. |
 
 ### 7. `[dev]`

@@ -1,9 +1,9 @@
 # Zvelte
 
-> **A Python Reactive Web Framework Powered by Rust.**  
-> Author full-stack, fine-grained reactive web applications using Python server logic and Svelte-like frontend syntax in a single `.zvelte` component, backed by an ultra-fast, zero-dependency Rust engine.
+> **A Python Reactive Web Framework Powered by Zig.**  
+> Author full-stack, fine-grained reactive web applications using Python server logic and Svelte-like frontend syntax in a single `.zvelte` component, backed by an ultra-fast, zero-dependency Zig engine.
 
-[![Rust 1.85+](https://img.shields.io/badge/Engine-Rust%202024-orange.svg)](https://www.rust-lang.org/)
+[![Zig 0.17.1+](https://img.shields.io/badge/Engine-Zig%200.17.1-f7a41d.svg)](https://ziglang.org/)
 [![Python 3.10+](https://img.shields.io/badge/Language-Python%203.10+-blue.svg)](https://www.python.org/)
 [![Tailwind CSS](https://img.shields.io/badge/Styling-Tailwind%20%2B%20UnoCSS-38bdf8.svg)](https://unocss.dev/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
@@ -16,13 +16,13 @@
 - 🐍 **Developed for Python:** Write Python backend functions, streaming AI generators (`yield`), database queries, and data processing directly inside your component (`<script lang="python">`).
 - 🔥 **Rich Svelte v0.2 Directives, Lifecycles & Transitions:** Supports `{#await promise}...{:then res}...{:catch err}{/await}`, sanitized `{@html expr}`, `onMount`/`onDestroy`, `$effect` / statement `$: { ... }`, `use:action` (`update` + `destroy`), and built-in `transition:fade|fly|scale|slide`.
 - 📡 **Python SSE Streaming (`POST /api/rpc/stream`):** Stream Python sync/async generator tokens chunk-by-chunk over Server-Sent Events directly into reactive UI state via `<fn>_stream(...)`.
-- 🦀 **Zero-Dep `wasm32` Target (`<script context="wasm">`):** Compiles Rust compute functions (`i32`, `i64`, `f32`, `f64`, recursion, loops) directly to standalone `.wasm` via Zvelte's built-in bytecode emitter (or `rustc --target wasm32-unknown-unknown`) with automatic `WebAssembly` JS bindings.
+- 🧩 **Zero-Dep `wasm32` Target (`<script context="wasm">`):** Compiles numeric/control-flow Rust compute functions (`i32`, `i64`, `f32`, `f64`, recursion, loops) directly to standalone `.wasm` via Zvelte's built-in bytecode emitter (or optional `rustc --target wasm32-unknown-unknown`) with automatic `WebAssembly` JS bindings.
 - 🛡️ **XSS Hardening & Cache-Busting Assets:** Sanitizes `{@html}` payloads (`__sanitizeHtml`) and `href`/`src`/`action`/`formaction` URLs (`__safeUrl`), alongside optional `[build] asset_hashing = true` content-hashed `app.<8hex>.js` + `.js.map`.
 - 🧩 **Multi-File Components, Props & `<slot />`:** Compose reusable `.zvelte` components (`import Panel from './components/Panel.zvelte'`), Svelte 3/4 `export let` and Svelte 5 `$props()`, two-way `<Card bind:count={parentVar} />` bindings, and default/named `<slot>` composition with fallback content.
 - 🎯 **Component-Scoped CSS & Shared Utilities:** `<style>` rules are automatically isolated per component with deterministic `[data-zv-*]` attributes and `:global(...)` opt-out, while zero-dependency Tailwind CSS & UnoCSS utility/attributify styles remain shared across the component graph.
 - 🗺️ **ECMA-426 v3 Source Maps (`[build] source_maps = true`):** Emits Base64 VLQ `dist/app.js.map` (`//# sourceMappingURL=...`) and dev endpoint `/app.js.map` mapping generated JS back to every imported `.zvelte` file.
-- 🎨 **Full Built-In Tailwind CSS & UnoCSS (Zero Node.js):** Attributify Mode, Nested Variant Groups, `[unocss.shortcuts]`, preset-uno shorthands, `@apply` / `--at-apply:` / `@screen` / `theme()` — compiled purely by Rust with zero `npm` or `node_modules`.
-- ⚡ **Powered by Rust:** The compiler, component graph resolver, bundler, `.wasm` emitter, and development server are written 100% in Rust (`std`-only) in an `825.9 KB` release binary (`~3–8 ms` typical builds).
+- 🎨 **Full Built-In Tailwind CSS & UnoCSS (Zero Node.js):** Attributify Mode, Nested Variant Groups, `[unocss.shortcuts]`, preset-uno shorthands, `@apply` / `--at-apply:` / `@screen` / `theme()` — compiled purely by Zig with zero `npm` or `node_modules`.
+- ⚡ **Powered by Zig (`0.17.1`):** The compiler, component graph resolver, bundler, `.wasm` emitter, and development server are written 100% in Zig (`std`-only) — `588.0 KB` (`ReleaseSmall`) or `1,144.8 KB` (`ReleaseFast`) stripped binary with `~2.2–4.7 ms` production builds.
 - 🎯 **Svelte-Style Fine-Grained Reactivity:** Zero Virtual DOM overhead. Supports `$:` derived & effect blocks, client `<script>` state compilation, `on:event|preventDefault` / `onclick` / `click` handlers, `{#if}` / `{:else if}`, `{#each items as item, idx}`, and two-way bindings with hierarchical scope cleanup (`__clear_scope`).
 - 🔥 **Live Hot Reload Dev Server:** Built-in HTTP server (`zvelte dev`) with automatic port fallback, transitive `hot_reload` file watching, `/api/rpc` + `/api/rpc/stream` SSE + `/app.wasm` + `/app.js.map`, and supervised CPython worker restarts.
 - 📁 **Deterministic Two-File Scaffold:** `zvelte new my-app` generates **strictly** `app.toml` and `app.zvelte`. Zero configuration noise, no `package.json`, no webpack, no `node_modules`.
@@ -81,13 +81,13 @@ is_loading: bool = false
 
 ## 📚 Documentation & Guides
 
-- 🏗️ **[Architecture & Internal Design](docs/ARCHITECTURE.md):** Rust compiler pipeline, scoped reactivity, and Python IPC runtime.
-- 🚀 **[Getting Started Guide](docs/GETTING_STARTED.md):** Installing Rust + Python, scaffolding, dev server, and production builds.
+- 🏗️ **[Architecture & Internal Design](docs/ARCHITECTURE.md):** Zig compiler pipeline, scoped reactivity, and Python IPC runtime.
+- 🚀 **[Getting Started Guide](docs/GETTING_STARTED.md):** Installing Zig + Python, scaffolding, dev server, and production builds.
 - 🪟 **[Windows Setup Guide](docs/WINDOWS_SETUP.md):** Step-by-step PowerShell setup and CRLF/Winsock compatibility.
 - 📄 **[Component Format Reference](docs/COMPONENT_FORMAT.md):** `.zvelte` scripts, comments, `<state>`, `{#if}`, `{#each}`, `bind:value`, and styles.
 - ⚙️ **[Configuration Reference](docs/CONFIGURATION.md):** Complete `app.toml` reference.
 - 🛠️ **[CLI Reference Manual](docs/CLI_REFERENCE.md):** `new`, `check`, `build`, `dev`, and `clean`.
-- ⚡ **[Benchmarks](docs/BENCHMARKS.md)** & **[Zig vs Rust Comparison](comparison.md):** Measured timings and binary sizes.
+- ⚡ **[Benchmarks](docs/BENCHMARKS.md)** & **[Rust vs. Zig Comparison (`v0.2.0`)](comparison.md):** Measured compilation latency, binary size (`588.0 KB` Zig `ReleaseSmall` / `825.9 KB` previous Rust core), peak RSS, and byte-for-byte parity.
 - 🗺️ **[Roadmap](ROADMAP.md)** & **[Changelog](CHANGELOG.md):** What's done, what's remaining (`v0.3.0+`), and release notes.
 
 ---
@@ -116,11 +116,13 @@ Browse working example applications in [`examples/`](examples/):
 git clone git@github.com:babar-xagi/Zvelte.git
 cd Zvelte
 
-# 2. Build optimized release binary via Cargo
-cargo build --release
+# 2. Build optimized release binary via Zig (0.17.1+)
+zig build -Doptimize=ReleaseFast -Dstrip=true
+# (Or build the ultra-small 588 KB binary:)
+# zig build -Doptimize=ReleaseSmall -Dstrip=true
 
 # 3. Copy or link to your PATH
-cp target/release/zvelte ~/.local/bin/
+cp zig-out/bin/zvelte ~/.local/bin/
 
 # 4. Verify
 zvelte --version
@@ -203,14 +205,14 @@ flowchart TD
         SFC["app.zvelte"]
     end
 
-    subgraph Compiler["Zvelte Compiler Engine (Rust Std-Only Core)"]
-        CFG["TOML Parser (toml_parser.rs)"]
-        PARSER["SFC Parser & Component Graph (parser.rs / components.rs)"]
-        SEM["Semantic Analyzer (analyzer.rs)"]
-        STYLE["Scoped CSS + Tailwind + UnoCSS (components.rs / tailwind.rs / unocss.rs)"]
-        WASM["WebAssembly Emitter (wasm_compiler.rs)"]
-        PYGEN["Merged Python + SSE Worker Gen (codegen.rs)"]
-        JSGEN["Reactive DOM, Lifecycle & Source Map Codegen (js_codegen.rs)"]
+    subgraph Compiler["Zvelte Compiler Engine (Zig 0.17.1 Std-Only Core)"]
+        CFG["TOML Parser (toml_parser.zig)"]
+        PARSER["SFC Parser & Component Graph (parser.zig / components.zig)"]
+        SEM["Semantic Analyzer (analyzer.zig)"]
+        STYLE["Scoped CSS + Tailwind + UnoCSS (components.zig / tailwind.zig / unocss.zig)"]
+        WASM["WebAssembly Emitter (wasm_compiler.zig)"]
+        PYGEN["Merged Python + SSE Worker Gen (codegen.zig)"]
+        JSGEN["Reactive DOM, Lifecycle & Source Map Codegen (js_codegen.zig)"]
     end
 
     subgraph Runtime["Execution Backends"]
@@ -236,10 +238,10 @@ flowchart TD
 
 ## 🧪 Testing
 
-Run the full unit and integration test suite:
+Run the full Zig (`0.17.1`) compiler and codegen unit test suite:
 
 ```bash
-cargo test
+zig build test --summary all
 ```
 
 ---

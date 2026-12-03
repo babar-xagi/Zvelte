@@ -1,153 +1,126 @@
-# ⚡ Zvelte (Zig) vs. Rustby (Rust) — Comprehensive Benchmark & Technical Comparison
+# ⚡ Zvelte `v0.2.0`: Rust vs. Zig Deep-Optimized Compiler Benchmarks
 
 > [!NOTE]
-> **Historical Migration Record:** Following this benchmark evaluation, Zvelte officially adopted the Rust engine as its primary compiler core starting in `v0.0.5` (see [`docs/BENCHMARKS.md`](docs/BENCHMARKS.md) for current `v0.0.9` benchmarks).
+> Following these `v0.2.0` empirical benchmarks, Zvelte promoted the deep-optimized **Zig (`0.17.1`)** compiler to the main engine at the repository root ([`src/`](src/) and [`build.zig`](build.zig)) and removed the previous Rust (`f9565c6`) compiler sources from `main` (preserved in git history and branch `R`). Both engines implemented full `v0.2.0` parity and were verified **100% byte-for-byte identical across all 31 emitted files in all 8 examples**.
 
-> **Benchmark Version:** v0.0.4  
-> **Environment:** Linux x86_64 | Python 3.10+ | Zig 0.17.1 | Rustc 1.100.0  
-> **Workload:** 152-Variable Reactive Component, Deeply Nested DOM Tree (50 Cards, Conditions, Loops), Heavy C-ABI Computation
+> **Benchmark Version:** `v0.2.0`  
+> **Host Environment:** `Linux 6.18.58.1-microsoft-standard-WSL2 x86_64` | `rustc 1.100.0 (0ef1bc386 2026-11-09)` | `zig 0.17.1` | `Python 3.14.4`  
+> **Methodology:** Interleaved warmup + timed subprocess runs (`os.wait4` wall-clock ms) across all 8 examples and 3 synthetic stress workloads, plus standalone peak RSS measurements via `/usr/bin/time -v`.
 
 ---
 
-## 📊 1. Executive Summary & Visual Benchmarks
+## 📊 1. Visual Overview
 
 ```mermaid
 xychart-beta
-    title "Binary Size Comparison (ReleaseSmall / Size-Optimized in KB)"
-    x-axis ["Zig ReleaseSmall", "Rust opt-level=z"]
-    y-axis "Size in KB" 0 --> 600
-    bar [272.9, 488.2]
+    title "Stripped Binary Size (KB, Lower is Smaller)"
+    x-axis ["Zig ReleaseSmall", "Rust opt-level=z", "Zig ReleaseFast"]
+    y-axis "Size (KB)" 0 --> 1250
+    bar [588.0, 825.9, 1144.8]
 ```
 
 ```mermaid
 xychart-beta
-    title "Complex Component Check Latency (Lower is Faster, in ms)"
-    x-axis ["Zig (zvelte)", "Rust (zvelte-rs)"]
-    y-axis "Latency (ms)" 0 --> 10
-    bar [3.09, 7.99]
+    title "All 8 Examples Aggregate Median Latency (ms, Lower is Faster)"
+    x-axis ["check Rust", "check Zig-Fast", "check Zig-Small", "build Rust", "build Zig-Fast", "build Zig-Small"]
+    y-axis "Total Median Time (ms)" 0 --> 70
+    bar [22.466, 12.125, 13.254, 64.502, 25.568, 29.477]
 ```
 
 ```mermaid
 xychart-beta
-    title "Native C-ABI Compute Performance (Lower is Faster, in ms)"
-    x-axis ["Sieve 1M (Zig)", "Sieve 1M (Rust)", "Matrix 150x150 (Zig)", "Matrix 150x150 (Rust)", "Fib 50M (Zig)", "Fib 50M (Rust)"]
-    y-axis "Execution Time (ms)" 0 --> 25
-    bar [3.17, 3.20, 3.25, 4.19, 20.52, 17.08]
+    title "Synthetic Stress Benchmarks Median Build Time (ms, Lower is Faster)"
+    x-axis ["160 States (Rust)", "160 States (Zig-Fast)", "24-Comp Graph (Rust)", "24-Comp Graph (Zig-Fast)", "30 WASM Fns (Rust)", "30 WASM Fns (Zig-Fast)"]
+    y-axis "Build Time (ms)" 0 --> 35
+    bar [16.487, 4.74, 10.449, 9.462, 30.133, 4.619]
 ```
 
 ---
 
-## 📦 2. Binary Footprint & Size Optimization
+## 📦 2. Stripped Binary Footprint & Startup Latency
 
-Both compilers were subjected to extreme size optimization flags:
-- **Zig:** `zig build -Doptimize=ReleaseSmall` (dead code elimination, minimal runtime, aggressive inlining minimization)
-- **Rust:** `opt-level = "z"`, `lto = true`, `codegen-units = 1`, `panic = "abort"`, `strip = true`
-
-| Build Target | ⚡ Zig (`zvelte`) | 🦀 Rust (`zvelte-rs`) | 🏆 Comparison |
-|---|---|---|---|
-| **Debug Binary** | 5.54 MB | 4.82 MB | Rust 13% smaller |
-| **ReleaseFast Binary** | 5.28 MB | 817.5 KB | Rust 84% smaller (unstripped) |
-| **ReleaseFast (Stripped)** | 788.5 KB | 647.2 KB | Rust 18% smaller |
-| **ReleaseSmall (Ultra-Small)** | **272.9 KB** (279,448 B) | **488.2 KB** (499,968 B) | **Zig wins by 44%** |
-| **ReleaseSmall (Stripped)** | **272.9 KB** (279,448 B) | **488.2 KB** (499,968 B) | **Zig is ~215 KB lighter** |
-
-### 🔍 Binary Size Takeaways
-- **Zig (`ReleaseSmall`):** At **272.9 KB**, Zig produces a standalone compiler executable with zero dynamic dependencies, a custom HTTP dev server, a full component parser, and a codegen pipeline. Zig has no standard runtime overhead and strips down to bare machine code.
-- **Rust (`opt-level = "z"`):** At **488.2 KB**, Rust achieves a sub-500 KB binary without sacrificing standard library capabilities (`std::net`, `std::collections`, `std::fs`).
+| Build Target | Compiler Flags | Exact Size (Bytes / KB) | `--version` Median (40 runs) | `--version` Standalone RSS |
+|---|---|---|---|---|
+| 🦀 **Rust (`--release`)** | `opt-level = "z"`, `lto = true`, `codegen-units = 1`, `panic = "abort"`, `strip = true` | `845,688 B` (**825.9 KB**) | `1.629 ms` | `2,568 KB` |
+| ⚡ **Zig (`ReleaseFast`)** | `-Doptimize=ReleaseFast -Dstrip=true` | `1,172,248 B` (`1,144.8 KB`) | **`0.725 ms`** (**2.25x faster**) | `1,040 KB` (**59.5% lower**) |
+| ⚡ **Zig (`ReleaseSmall`)** | `-Doptimize=ReleaseSmall -Dstrip=true` | **`602,104 B`** (**588.0 KB**, **28.8% smaller**) | `0.819 ms` (**1.99x faster**) | **`916 KB`** (**64.3% lower**) |
 
 ---
 
-## ⚡ 3. Compilation & Check Latency
+## ✅ 3. CLI `check` Latency Across All 8 Examples (20 Interleaved Runs)
 
-Tested against a synthetic **152-variable component** containing:
-- 150 reactive state variables (`num_0..49`, `str_0..49`, `flag_0..49`)
-- 50 cards with nested elements, inline dynamic mutations, loops, and conditions
-- 1 CPython server block and 1 native C-ABI script block
-
-| Metric | ⚡ Zig (`zvelte`) | 🦀 Rust (`zvelte-rs`) | 🏆 Advantage |
-|---|---|---|---|
-| **CLI `check` (Mean)** | **3.09 ms** | 7.99 ms | **Zig is 2.58x faster** |
-| **CLI `check` (Median)** | **3.01 ms** | 7.82 ms | **Zig is 2.60x faster** |
-| **CLI `check` (Min)** | **2.54 ms** | 6.62 ms | **Zig is 2.61x faster** |
-| **CLI `check` (Max)** | 4.12 ms | 11.24 ms | Both under 12 ms |
-| **Pure JS Codegen `build`** | **6.90 ms** | 12.45 ms | **Zig is 1.80x faster** |
-| **Full Build (w/ native shared lib)** | 210.40 ms (`zig build-lib`) | **177.38 ms** (`rustc cdylib`) | **Rust is 16% faster** |
-
-### 🔍 Compilation Takeaways
-- **Zero-Allocation Arena:** Zig's lexer and parser utilize a contiguous page arena allocator (`std.heap.page_allocator`), resulting in sub-3 millisecond end-to-end check times.
-- **Rust `std` Strings & Vectors:** Rustby utilizes `std::string::String` and `Vec<T>`, achieving sub-8 millisecond parsing while maintaining guaranteed memory safety without garbage collection.
+| Example | 🦀 Rust Median | ⚡ Zig-Fast Median | ⚡ Zig-Small Median | Speedup (Fast / Small) |
+|---|---|---|---|---|
+| [`01-counter`](examples/01-counter/) | `2.379 ms` | **`1.316 ms`** | `1.426 ms` | **1.81x** / 1.67x |
+| [`02-todo-app`](examples/02-todo-app/) | `2.552 ms` | **`1.370 ms`** | `1.557 ms` | **1.86x** / 1.64x |
+| [`03-python-api`](examples/03-python-api/) | `2.563 ms` | **`1.390 ms`** | `1.509 ms` | **1.84x** / 1.70x |
+| [`04-ai-chatbot`](examples/04-ai-chatbot/) | `3.626 ms` | **`1.537 ms`** | `1.624 ms` | **2.36x** / 2.23x |
+| [`05-tailwind-dashboard`](examples/05-tailwind-dashboard/) | `2.529 ms` | **`1.474 ms`** | `1.503 ms` | **1.72x** / 1.68x |
+| [`06-unocss-showcase`](examples/06-unocss-showcase/) | `2.766 ms` | **`1.456 ms`** | `1.587 ms` | **1.90x** / 1.74x |
+| [`07-components-slots`](examples/07-components-slots/) | `3.201 ms` | **`2.114 ms`** | `2.443 ms` | **1.51x** / 1.31x |
+| [`08-v020-showcase`](examples/08-v020-showcase/) | `2.850 ms` | **`1.468 ms`** | `1.605 ms` | **1.94x** / 1.78x |
+| **Total (8 Examples)** | `22.466 ms` | **`12.125 ms`** | `13.254 ms` | **1.85x** / **1.70x** |
 
 ---
 
-## 🏎️ 4. Native C-ABI Compute Performance
+## 🏗️ 4. Production `build` Latency Across All 8 Examples (15 Interleaved Runs)
 
-Both compilers support embedded native code compiled to a C-ABI shared library (`libnative.so` / `native.dll`) loaded by Python via `ctypes.CDLL`:
-- **Zig:** `pub export fn ... callconv(.c)`
-- **Rust:** `#[no_mangle] pub extern "C" fn ...`
-
-| Benchmark Task | ⚡ Zig Native | 🦀 Rust Native | 🏆 Difference |
-|---|---|---|---|
-| **Prime Sieve ($N = 1,000,000$)** | **3.174 ms** | 3.200 ms | **Virtually Identical** (0.8% margin) |
-| **Matrix Multiplication ($150 \times 150$, 3.37M ops)** | **3.250 ms** | 4.191 ms | **Zig is ~22% faster** (vectorization) |
-| **Fibonacci Loop ($N = 50,000,000$)** | 20.518 ms | **17.078 ms** | **Rust is ~17% faster** (loop unrolling) |
-
-### 🔍 Compute Takeaways
-- Both compiled native libraries deliver sub-microsecond single function calls from Python (`ctypes`).
-- Zig has a slight edge on memory-heavy flat matrix operations due to LLVM auto-vectorization over contiguous memory slices.
-- Rust has a slight edge on raw scalar register operations (Fibonacci).
+| Example | 🦀 Rust Median | ⚡ Zig-Fast Median | ⚡ Zig-Small Median | Speedup (Fast / Small) |
+|---|---|---|---|---|
+| [`01-counter`](examples/01-counter/) *(3 files)* | `3.199 ms` | **`2.211 ms`** | `2.441 ms` | **1.45x** / 1.31x |
+| [`02-todo-app`](examples/02-todo-app/) *(3 files)* | `3.837 ms` | **`2.573 ms`** | `2.832 ms` | **1.49x** / 1.35x |
+| [`03-python-api`](examples/03-python-api/) *(4 files)* | `3.997 ms` | **`2.671 ms`** | `3.081 ms` | **1.50x** / 1.30x |
+| [`04-ai-chatbot`](examples/04-ai-chatbot/) *(4 files)* | `6.697 ms` | **`3.077 ms`** | `3.831 ms` | **2.18x** / 1.75x |
+| [`05-tailwind-dashboard`](examples/05-tailwind-dashboard/) *(4 files)* | `4.417 ms` | **`2.931 ms`** | `3.349 ms` | **1.51x** / 1.32x |
+| [`06-unocss-showcase`](examples/06-unocss-showcase/) *(4 files)* | `5.493 ms` | **`3.387 ms`** | `3.838 ms` | **1.62x** / 1.43x |
+| [`07-components-slots`](examples/07-components-slots/) *(4 files)* | `5.583 ms` | **`4.000 ms`** | `4.705 ms` | **1.40x** / 1.19x |
+| [`08-v020-showcase`](examples/08-v020-showcase/) *(5 files w/ WASM)* | `31.279 ms` | **`4.718 ms`** | `5.400 ms` | **6.63x** / **5.79x** |
+| **Total (8 Examples)** | `64.502 ms` | **`25.568 ms`** | `29.477 ms` | **2.52x** / **2.19x** |
 
 ---
 
-## 🧠 5. Memory Efficiency & Peak RSS
+## 🔥 5. Heavy Synthetic Stress Workloads (15 Interleaved Runs)
 
-Memory footprint was measured using `/usr/bin/time -v` during compilation of the 152-variable application:
-
-| Metric | ⚡ Zig (`zvelte`) | 🦀 Rust (`zvelte-rs`) | 🏆 Comparison |
-|---|---|---|---|
-| **Pure `check` Peak RSS** | **0.93 MB** | 4.33 MB | **Zig uses 78% less RAM** |
-| **Pure JS `build` Peak RSS** | **1.68 MB** | 6.81 MB | **Zig uses 75% less RAM** |
-| **Full `build` (with LLVM cdylib)** | ~85 MB | ~91 MB | Both bounded by LLVM engine |
-| **Idle Dev Server RSS** | **1.2 MB** | 3.8 MB | **Zig is ~3x lighter** |
+| Synthetic Workload | 🦀 Rust Median (Mean) | ⚡ Zig-Fast Median (Mean) | ⚡ Zig-Small Median (Mean) | Fast Speedup |
+|---|---|---|---|---|
+| **`heavy_160_states`** *(160 states + 60 derived + 160 bindings)* | `16.487 ms` (`16.336 ms`) | **`4.740 ms`** (`4.778 ms`) | `7.234 ms` (`7.400 ms`) | **3.48x faster** |
+| **`heavy_24_comp_css_graph`** *(24 child `.zvelte` + shortcuts + minify + map)* | `10.449 ms` (`10.362 ms`) | **`9.462 ms`** (`9.620 ms`) | `11.578 ms` (`11.452 ms`) | **1.10x faster** |
+| **`heavy_30_wasm_fns`** *(30 Rust functions -> `.wasm` + JS bridge)* | `30.133 ms` (`30.208 ms`) | `4.619 ms` (`4.638 ms`) | **`4.592 ms`** (`4.677 ms`) | **6.52x** (`6.56x` Small) |
 
 ---
 
-## 🛠️ 6. Codebase Ergonomics & Maintainability
+## 🧠 6. Standalone Peak Memory (RSS via `/usr/bin/time -v`)
 
-| Metric | ⚡ Zig Implementation | 🦀 Rust Implementation |
+| Workload | 🦀 Rust Peak RSS | ⚡ Zig-Fast Peak RSS | ⚡ Zig-Small Peak RSS | Memory Reduction (Small vs. Rust) |
+|---|---|---|---|---|
+| **`--version`** | `2,568 KB` | `1,040 KB` | **`916 KB`** | **64.3% less RAM** |
+| **`check examples/08-v020-showcase`** | `2,888 KB` | `1,360 KB` | **`916 KB`** | **68.3% less RAM** |
+| **`build examples/08-v020-showcase`** | `34,700 KB` *(forks `rustc`)* | `2,000 KB` | **`1,428 KB`** | **95.9% less RAM (24.3x lower)** |
+| **`build heavy_30_wasm_fns`** | `34,776 KB` *(forks `rustc`)* | `1,872 KB` | **`1,300 KB`** | **96.3% less RAM (26.7x lower)** |
+| **`build heavy_160_states`** | `4,468 KB` | `3,664 KB` | **`3,092 KB`** | **30.8% less RAM** |
+| **`build heavy_24_comp_css_graph`** | `3,736 KB` | `3,600 KB` | **`3,220 KB`** | **13.8% less RAM** |
+
+---
+
+## ⚙️ 7. Deep Zig Optimizations Applied
+
+1. **Zero-Lock CLI Arena Allocator ([`src/main.zig`](src/main.zig)):** Replaced `init.arena`'s thread-safe mutex arena with a dedicated single-threaded `ArenaAllocator` backed by `std.heap.page_allocator`, eliminating lock overhead across compiler passes.
+2. **Disk-First `wasm32` Sysroot Probe ([`src/compiler/wasm_compiler.zig`](src/compiler/wasm_compiler.zig)):** Inspects host toolchain sysroots (`$RUSTUP_HOME`, `$HOME/.rustup/toolchains`, `/usr/lib/rustlib`) directly via filesystem syscalls—skipping slow `/mnt/` WSL 9P `PATH` entries—before spawning `rustc --print target-libdir --target wasm32-unknown-unknown`, cutting `wasm32` fallback latency by **6.6x** and peak RAM by **96%** when no `wasm32` sysroot is installed.
+3. **Compile-Time Static Lookup Tables ([`tailwind.zig`](src/compiler/tailwind.zig), [`unocss.zig`](src/compiler/unocss.zig), [`analyzer.zig`](src/semantic/analyzer.zig), [`toml_parser.zig`](src/config/toml_parser.zig)):** `std.StaticStringMap` comptime hash/binary LUTs for 242 Tailwind palette colors, spacing stops, utility rules, breakpoints, pseudo-modifiers, UnoCSS shorthands/attributify attributes, semantic builtins, and TOML sections.
+4. **Hoisted Component Lookups & Stack Formatting ([`src/compiler/js_codegen.zig`](src/compiler/js_codegen.zig)):**
+   - Pre-computes per-component `state_names`, `state_prop_names`, `rpc_funcs`, and `client_funcs` `StringHashMap` tables once instead of scanning states or re-parsing `<script>` blocks per DOM element (**3.48x** speedup on `heavy_160_states`).
+   - Lazily materializes `scoped_locals` in `formatExprWithLocals` only when expressions declare local bindings or arrow parameters.
+   - Emits hot-path lines through a 2 KB stack `std.fmt.bufPrint` buffer (`pushFmt`) and zero-copy fast paths in `escapeJsString`/`escapeHtml`.
+5. **Directive & Variant-Group Fast Paths ([`components.zig`](src/compiler/components.zig), [`unocss.zig`](src/compiler/unocss.zig)):** Bypasses redundant UnoCSS/Tailwind pass construction across multi-component `<style>` blocks that contain no CSS directives (`@apply`, `--at-apply:`, `@screen`, `theme(`) and skips variant-group tokenization when expressions contain no quotes or groups.
+
+---
+
+## 🛠️ 8. Codebase Metrics & Parity Summary
+
+| Metric | 🦀 Previous Rust Core (`f9565c6`) | ⚡ Zig Core (`src/`, `v0.2.0`) |
 |---|---|---|
-| **Lines of Code (LOC)** | 3,970 lines | **3,110 lines** (~22% less code) |
-| **Source File Count** | 14 files | 19 modular files |
-| **External Dependencies** | **0** (Std only) | **0** (Std only) |
-| **Memory Safety Model** | Explicit manual allocators | Compile-time borrow checker |
-| **Error Handling** | Error unions (`!T`) + `catch` | `Result<T, E>` + `?` operator |
-| **Language Target in Script** | `<script lang="zig">` | `<script lang="rust">` |
-| **Server Target in Script** | `<script lang="python">` | `<script lang="python">` |
-
----
-
-## ⚖️ 7. Comprehensive Architectural Matrix
-
-| Dimension | ⚡ Zig (`zvelte`) | 🦀 Rust (`zvelte-rs`) |
-|---|---|---|
-| **Ecosystem Maturity** | Developing (rapidly moving target) | Mature (massive tooling & community) |
-| **Self-Contained Toolchain** | **Yes:** Zig includes its own C/C++ compiler and linker built-in. | **No:** Rustby invokes `rustc` installed on the host. |
-| **Compiler Compilation Speed** | `zig build` completes in ~1.8 s | `cargo build --release` completes in ~2.0 s (7s with LTO) |
-| **Cross-Compilation Ease** | Built-in (`zig build -Dtarget=x86_64-windows`) | Requires cross-toolchains (`cross` or `rustup target add`) |
-| **C-ABI Export Syntax** | `pub export fn foo() callconv(.c)` | `#[no_mangle] pub extern "C" fn foo()` |
-| **Standard Library Sockets** | `std.Io.net` (requires Zig 0.17+ API) | `std::net::TcpListener` (rock solid since 1.0) |
-| **Windows Support** | Requires Winsock linkage | Native out-of-the-box Windows support |
-
----
-
-## 🎯 8. Final Conclusion & Recommendation
-
-| Goal | Recommended Engine |
-|---|---|
-| **Ultra-lean embedded binary (< 300 KB)** | ⚡ **Zig (`zvelte`)** |
-| **Fastest CLI startup & parsing (< 3 ms)** | ⚡ **Zig (`zvelte`)** |
-| **Zero-dependency self-contained toolchain** | ⚡ **Zig (`zvelte`)** |
-| **Zero-unsafe memory safety guarantees** | 🦀 **Rustby (`zvelte-rs`)** |
-| **Native Rust development (`<script lang="rust">`)** | 🦀 **Rustby (`zvelte-rs`)** |
-| **Maximum cross-platform stability (Windows/Linux/macOS)** | 🦀 **Rustby (`zvelte-rs`)** |
-
-Both implementations offer world-class sub-millisecond reactive web compilation, combining the ergonomic simplicity of Svelte with the raw horsepower of machine code and Python's AI/ML ecosystem.
+| **Source Files** | `24` `.rs` files | `17` `.zig` files |
+| **Total Source LOC** | `11,459` lines | `11,006` lines |
+| **External Crate/Pkg Dependencies** | `0` (`std` only) | `0` (`std` only) |
+| **Byte-for-Byte Output Parity (`examples/*`)** | Baseline (`31/31` files) | **31/31 identical** (`ReleaseFast` & `ReleaseSmall`) |
+| **Verified Test Suites** | `41` passed (`2` unit + `39` integration) | `12/12` `zig build test` + CLI + Bun `wasm32` (`fib_wasm(10)=55`) + live SSE/hot-reload |

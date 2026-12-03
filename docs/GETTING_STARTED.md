@@ -1,17 +1,16 @@
 # 🚀 Getting Started with Zvelte
 
-> Step-by-step guide to building and installing the Rust-powered **Zvelte** compiler and creating your first **Python + Svelte** reactive web application.
+> Step-by-step guide to building and installing the Zig-powered **Zvelte** compiler and creating your first **Python + Svelte** reactive web application.
 
 ---
 
 ## 📋 Prerequisites
 
-1. **Rust Toolchain (`cargo` & `rustc`):** Needed to compile the `zvelte` CLI binary from source (`rustc 1.85+` / Rust 2024 edition).
+1. **Zig Compiler (`0.17.1+`):** Needed to compile the `zvelte` CLI binary from source (`std`-only, zero external package dependencies).
    ```bash
-   rustc --version
-   cargo --version
+   zig version
    ```
-2. **Python 3.10+:** Powers `<script lang="python">` server workers via CPython JSON-RPC.
+2. **Python `3.10+`:** Powers `<script lang="python">` server workers via CPython JSON-RPC and SSE streaming.
    ```bash
    python3 --version
    ```
@@ -24,22 +23,24 @@
 
 ## 🛠️ Step 1: Build & Install Zvelte
 
-Clone the repository and compile the zero-dependency Rust release binary (`~826 KB`, includes built-in Tailwind CSS & UnoCSS compilers, multi-file component bundler, source maps, Python SSE streaming & `wasm32` emitter):
+Clone the repository and compile the zero-dependency Zig release binary (`1.12 MB` `ReleaseFast` or `588.0 KB` `ReleaseSmall`, including built-in Tailwind CSS & UnoCSS compilers, multi-file component bundler, source maps, Python SSE streaming & `wasm32` emitter):
 
 ```bash
 # 1. Clone the repository
 git clone git@github.com:babar-xagi/Zvelte.git
 cd Zvelte
 
-# 2. Run unit & integration tests
-cargo test
+# 2. Run compiler unit tests
+zig build test --summary all
 
-# 3. Build optimized release binary
-cargo build --release
+# 3. Build optimized release binary (ReleaseFast or ReleaseSmall)
+zig build -Doptimize=ReleaseFast -Dstrip=true
+# Optional ultra-small 588 KB binary:
+# zig build -Doptimize=ReleaseSmall -Dstrip=true
 
 # 4. Install to your local user bin directory
 mkdir -p ~/.local/bin
-cp target/release/zvelte ~/.local/bin/
+cp zig-out/bin/zvelte ~/.local/bin/
 
 # 5. Verify installation
 zvelte --version

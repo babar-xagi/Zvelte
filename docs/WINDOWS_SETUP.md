@@ -1,13 +1,13 @@
 # 🪟 Windows Setup and User Guide for Zvelte
 
-> Complete step-by-step instructions for installing, building, and using **Zvelte** (`v0.2.0`, Rust Core + Python + Multi-File Svelte Components + SSE + `wasm32` + Tailwind & UnoCSS) on **Windows 10 / 11** using PowerShell or Windows Terminal.
+> Complete step-by-step instructions for installing, building, and using **Zvelte** (`v0.2.0`, Zig `0.17.1` Core + Python + Multi-File Svelte Components + SSE + `wasm32` + Tailwind & UnoCSS) on **Windows 10 / 11** using PowerShell or Windows Terminal.
 
 ---
 
 ## 📋 System Requirements
 
 - **Operating System:** Windows 10 (Build 19041+) or Windows 11 (64-bit)
-- **Rust Toolchain:** Rust 1.85+ (`cargo` + `rustc`, supporting Rust 2024 edition)
+- **Zig Compiler:** Zig `0.17.1+`
 - **Python:** Python `3.10+` (`python.exe` on `PATH`)
 - **Terminal:** Windows Terminal / PowerShell 7+ (recommended)
 
@@ -15,15 +15,14 @@
 
 ## 🛠️ Step 1: Install Prerequisites
 
-### 1. Install Rust (`rustup`)
-Install Rust via `winget` or [rustup.rs](https://rustup.rs/):
+### 1. Install Zig (`0.17.1+`)
+Install Zig via `winget` or from [ziglang.org/download](https://ziglang.org/download/):
 ```powershell
-winget install -e --id Rustlang.Rustup
+winget install -e --id zig.zig
 ```
 Verify in a fresh PowerShell window:
 ```powershell
-rustc --version
-cargo --version
+zig version
 ```
 
 ### 2. Install Python
@@ -47,13 +46,13 @@ git clone https://github.com/babar-xagi/Zvelte.git
 cd Zvelte
 
 # 2. Run the test suite & build optimized release binary
-cargo test
-cargo build --release
+zig build test
+zig build -Doptimize=ReleaseFast -Dstrip=true
 
 # 3. Install zvelte.exe to a local bin folder
 $binPath = "$HOME\.local\bin"
 if (!(Test-Path $binPath)) { New-Item -ItemType Directory -Path $binPath }
-Copy-Item ".\target\release\zvelte.exe" "$binPath\zvelte.exe"
+Copy-Item ".\zig-out\bin\zvelte.exe" "$binPath\zvelte.exe"
 
 # 4. Add to User PATH if needed
 if ($env:Path -notlike "*$binPath*") {
@@ -88,7 +87,7 @@ Open [http://127.0.0.1:3000/](http://127.0.0.1:3000/) in Edge or Chrome. Product
 
 ## 🔧 Windows Compatibility & Troubleshooting
 
-- **Cross-Platform Networking (`TcpListener`):** Zvelte uses Rust's standard `std::net::TcpListener`, avoiding Linux-only syscalls (`BindFailed`). If port `3000` is in use, `zvelte dev` automatically tries `3001..3009`.
+- **Cross-Platform Networking (`std.Io.net`):** Zvelte uses Zig's standard cross-platform `std.Io.net` sockets, avoiding legacy `BindFailed` socket issues. If port `3000` is in use, `zvelte dev` automatically tries `3001..3009`.
 - **Windows CRLF Line Endings (`\r\n`):** Zvelte properly escapes `\r` and `\n` in generated JavaScript strings, so `.zvelte` files saved with Windows CRLF line endings compile cleanly without JS syntax errors.
 - **Python Executable Auto-Detection:** Zvelte tries `[python] executable`, then `python3`, then `python` so Windows `python.exe` installations are detected automatically.
 - **UTF-8 Symbols in PowerShell:** If box/checkmark characters render strangely in legacy Windows PowerShell, run `[Console]::OutputEncoding = [System.Text.Encoding]::UTF8` or use **Windows Terminal**.
