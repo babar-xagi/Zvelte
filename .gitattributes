@@ -3,3 +3,4 @@
 *.py linguist-detectable=true
 docs/** linguist-documentation=true
 examples/** linguist-documentation=true
+scripts/** linguist-documentation=true

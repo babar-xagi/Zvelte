@@ -1,3 +1,5 @@
+//! CLI entrypoint for the Zvelte compiler and development server.
+
 use std::env;
 
 fn main() {
