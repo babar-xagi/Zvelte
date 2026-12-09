@@ -1,4 +1,4 @@
-# Zvelte
+# Zvelte Pro
 
 > **A Python Reactive Web Framework Powered by Deep-Optimized Rust.**  
 > Author full-stack, fine-grained reactive web applications using Python server logic and Svelte-like frontend syntax in a single `.zvelte` component, backed by an ultra-fast, zero-dependency Rust (`edition = "2024"`, `std`-only) compiler & runtime engine.
