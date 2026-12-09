@@ -103,6 +103,26 @@ pub struct BuildConfig {
     pub minify: bool,
     pub source_maps: bool,
     pub asset_hashing: bool,
+    pub ssr: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RoutingConfig {
+    pub enabled: bool,
+    pub mode: String, // "history" or "hash"
+    pub base: String,
+    pub prerender: Vec<String>,
+}
+
+impl Default for RoutingConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            mode: "history".to_string(),
+            base: String::new(),
+            prerender: Vec::new(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -164,6 +184,7 @@ pub struct AppConfig {
     pub rust: RustConfig,
     pub dev: DevConfig,
     pub build: BuildConfig,
+    pub routing: RoutingConfig,
     pub tailwind: TailwindConfig,
     pub unocss: UnoCssConfig,
 }
@@ -211,7 +232,9 @@ impl Default for AppConfig {
                 minify: false,
                 source_maps: true,
                 asset_hashing: false,
+                ssr: false,
             },
+            routing: RoutingConfig::default(),
             tailwind: TailwindConfig::default(),
             unocss: UnoCssConfig::default(),
         }

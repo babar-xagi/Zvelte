@@ -21,15 +21,16 @@
 | **`v0.1.0`** | Component Imports (`import`), Props & `<slot />`, Component-Scoped CSS & Source Maps | **✅ Released** |
 | **`v0.2.0`** | Deep-Optimized Zig (`0.17.1`) Evaluation + `{@html}`, `{#await}`, Lifecycle Hooks (`onMount`), `transition:*`, Python SSE Streaming & `wasm32` Target | **✅ Released** |
 | **`v0.2.1`** | **Deep-Optimized Rust (`edition = "2024"`, `std`-only) Core Rewrite** (`FxHash`, Zero-Copy Parser, Zero-Clone Graph/CSS, Disk-First WASM, `opt-level = 3` + `release-small`) & Zig Removal | **✅ Released** |
-| **`v0.3.0`** | Client-Side Router (`navigate()`, `[slug]`), SSR/SSG Pre-Rendering, WebSocket RPC & Prebuilt/PyPI Distribution | **🎯 Next** |
+| **`v0.3.0`** | **Client-Side Router (`<Router>`, `<Route>`, `<Link>`, `navigate()`, `[slug]`), Multi-Page SSR/SSG Pre-Rendering, RFC 6455 WebSocket RPC (`ws://`) & Full Token-Level JS/CSS Minifier (DCE + Mangling)** | **✅ Released** |
+| **`v0.4.0+`** | Rich Wasmtime/WASI String/JSON Marshaling, Static Musl Cross-Platform Binaries & `pip install zvelte` PyPI Packaging | **🎯 Next** |
 
 ---
 
 ## ✅ What We Have Done
 
 ### 1. 🦀 Deep-Optimized Zero-Dependency Rust Core Compiler & CLI (`v0.2.1`)
-- [x] Full zero-dependency **Rust (`edition = "2024"`, `std`-only)** engine (`1,018.7 KB` `release` `opt-level = 3` fat-LTO stripped binary — smaller than Zig `ReleaseFast` — plus `818.3 KB` `release-small` `opt-level = "z"` binary, replacing the Zig implementation cleanly).
-- [x] Deep systems optimizations ([`src/fast_hash.rs`](src/fast_hash.rs), [`src/source/parser.rs`](src/source/parser.rs), [`src/compiler/js_codegen.rs`](src/compiler/js_codegen.rs), [`src/compiler/unocss.rs`](src/compiler/unocss.rs), [`src/compiler/wasm_compiler.rs`](src/compiler/wasm_compiler.rs)): word-chunked `FxHasher`, compile-time ASCII LUTs, zero-heap `StackVar`, `&[u8]` zero-copy SFC parsing, zero-clone semantic/CSS passes, O(1) Tailwind/UnoCSS dispatch, hoisted per-component lookup maps, direct-write JS emission, and disk-first `rustc`/`wasm32` sysroot discovery (**3.12× faster** builds than legacy Rust, **1.25×–1.56× faster** pure compile CPU than Zig `ReleaseFast`, and **41/41 passing tests**).
+- [x] Full zero-dependency **Rust (`edition = "2024"`, `std`-only)** engine (`1,167.1 KB` `release` `opt-level = 3` fat-LTO stripped binary, plus `906.7 KB` `release-small` `opt-level = "z"` binary).
+- [x] Deep systems optimizations ([`src/fast_hash.rs`](src/fast_hash.rs), [`src/source/parser.rs`](src/source/parser.rs), [`src/compiler/js_codegen.rs`](src/compiler/js_codegen.rs), [`src/compiler/unocss.rs`](src/compiler/unocss.rs), [`src/compiler/wasm_compiler.rs`](src/compiler/wasm_compiler.rs)): word-chunked `FxHasher`, compile-time ASCII LUTs, zero-heap `StackVar`, `&[u8]` zero-copy SFC parsing, zero-clone semantic/CSS passes, O(1) Tailwind/UnoCSS dispatch, hoisted per-component lookup maps, direct-write JS emission, and disk-first `rustc`/`wasm32` sysroot discovery (**46/46 passing tests** across all 9 examples).
 - [x] CLI workflow: `zvelte new`, `check`, `build`, `dev`, `clean`, `--version`, `--help`.
 - [x] Deterministic **Two-File Contract**: `zvelte new <app>` creates strictly `app.toml` and `app.zvelte` cleanly.
 - [x] Custom `[build] output`, `[build] cache`, `[build] minify = true`, `[build] source_maps = true`, `[build] asset_hashing = true`, and `[python] executable` wiring.
@@ -69,15 +70,20 @@
 - [x] **Python Streaming RPC (SSE):** Chunk-flushed Server-Sent Events (`POST /api/rpc/stream`) streaming sync/async Python generators (`yield`) directly to client `<fn>_stream(...)` callbacks.
 - [x] **`wasm32` Target:** `<script lang="rust" context="wasm">` and `renderer = "wasm"` compiled via Zvelte's built-in zero-dependency `.wasm` bytecode emitter ([`src/compiler/wasm_compiler.rs`](src/compiler/wasm_compiler.rs)) or optional `rustc --target wasm32-unknown-unknown` with `WebAssembly` JS bindings and `/app.wasm` dev serving.
 
+### 7. 🧭 Client-Side Router, Multi-Page SSR/SSG, WebSocket RPC & Minifier (`v0.3.0`)
+- [x] **Client-Side Router & SPA Fallback:** Built-in `<Router>`, `<Route path="...">`, `<Link to="...">`, `navigate()`, reactive `$route` & `$params`, dynamic `[slug]` / `:slug` / `[...rest]` / `*` routes, History & Hash modes (`[routing]`), route-key DOM caching, and automatic SPA history fallback in `DevServer`.
+- [x] **Build-Time SSR & Multi-Page SSG Pre-Rendering ([`src/compiler/ssr.rs`](src/compiler/ssr.rs)):** Static HTML pre-rendering (`[build] ssr = true` + `[routing] prerender = [...]`) emitting SEO-ready `dist/<route>/index.html` with child components, props, slots, `[data-zv-*]` scoped CSS, XSS-sanitized `{@html}`, and clean client hydration.
+- [x] **Full Bidirectional WebSocket RPC (`ws://.../api/ws`, [`src/devserver/ws.rs`](src/devserver/ws.rs)):** Zero-dependency RFC 6455 handshake & binary frame codec multiplexing JSON-RPC (`<fn>_ws`) and live Python generator streaming (`<fn>_ws_stream`) with HTTP/SSE fallback.
+- [x] **Full Token-Level JS/CSS/HTML Minifier ([`src/compiler/minify.rs`](src/compiler/minify.rs)):** Real CSS minification (preserving `calc(...)` & strings), Dead-Code Elimination (DCE) on unused runtime helpers, collision-free mangling of compiler-internal DOM identifiers, and exact 1:1 ECMA-426 v3 source map line alignment.
+
 ---
 
-## 🔭 What Is Remaining (Roadmap to `v0.3.0` & `v1.0.0`)
+## 🔭 What Is Remaining (Roadmap to `v0.4.0` & `v1.0.0`)
 
-### Priority 1 — Routing, SSR/SSG & Real-Time Duplex RPC (`v0.3.0`)
-- [ ] **Client-Side Router & Multi-Page Builds:** Built-in URL routing (`navigate()`, dynamic `[slug]` routes) and SSR/SSG HTML pre-rendering.
-- [ ] **Full Bidirectional WebSocket RPC (`ws://`):** Multiplexed real-time server push events alongside SSE streaming.
-- [ ] **Full AST JS/CSS Compression:** Identifier mangling and inline dead-code elimination when `[build] minify = true`.
-
-### Priority 2 — Ecosystem & Packaging (`v0.3.0+` -> `v1.0.0`)
+### Priority 1 — Rich WebAssembly & Ecosystem Packaging (`v0.4.0`)
 - [ ] **Rich Wasmtime/WASI & Native Memory Bindings:** Extend `context="wasm"` with shared linear-memory string/JSON marshaling alongside numeric exports.
 - [ ] **Static Musl Release Builds & Distribution:** Ship static `x86_64-unknown-linux-musl` + Windows/macOS GitHub release binaries & `pip install zvelte` packaging (bringing cold startup to sub-millisecond static-binary speed!).
+
+### Priority 2 — Developer Tooling & Production Server (`v1.0.0`)
+- [ ] **Production Standalone Server (`zvelte start`):** Built-in production HTTP/WS server with gzip/brotli static caching and multi-worker Python pool.
+- [ ] **LSP / VS Code Extension:** Syntax highlighting, diagnostics (`zvelte check`), and autocomplete for `.zvelte` files.

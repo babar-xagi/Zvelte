@@ -7,6 +7,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.3.0] - 2026-12-09
+
+### 🧭 Client-Side Router, Multi-Page SSR/SSG Pre-Rendering, RFC 6455 WebSocket RPC & Token-Level Minification
+- **Built-In Client-Side Router (`[routing]`, `<Router>`, `<Route>`, `<Link>`, `navigate()`, `$route`, `$params`) ([js_codegen.rs](src/compiler/js_codegen.rs), [analyzer.rs](src/semantic/analyzer.rs), [toml_parser.rs](src/config/toml_parser.rs)):**
+  - Added conditional zero-overhead router runtime supporting `history` and `hash` modes, optional `base` path, static routes, dynamic `[slug]` / `:slug` segments, `[...rest]` catch-all params, and `*` wildcards with URL percent-decoding.
+  - Added `<Link to="...">` (renders `<a href="...">` with unmodified left-click SPA interception calling `navigate()`), `<Route path="...">`, exclusive first-match `<Router>` switch with route-key caching (`__rtkey`) preventing DOM/focus thrashing on unrelated state updates, and reactive `$route` / `$params` bindings recognized across templates and scripts.
+  - Added automatic SPA history fallback in `DevServer` when routing is detected (while preserving `404 Not Found` on non-routed apps).
+- **Build-Time SSR & Multi-Page SSG HTML Pre-Rendering ([ssr.rs](src/compiler/ssr.rs), [codegen.rs](src/compiler/codegen.rs)):**
+  - Added `[build] ssr = true` and `[routing] prerender = [...]` (plus `[ssr]` convenience alias) compiling SEO-ready static HTML directly into `<div id="app" data-zvelte-ssr="true">` and multi-page `dist/<route>/index.html` with root-relative `<script src="/...">` links.
+  - Evaluates initial state, top-level client `<script>` expressions, derived values, props, default/named `<slot>`s, child components, `<Router>`/`<Route>`/`<Link>`, scoped `[data-zv-*]` CSS attributes, UnoCSS variant groups, `{#if}`, `{#each}`, `{#await}` pending markup, `bind:value`/`bind:checked`, and XSS-sanitized `{@html}` (`sanitize_html_ssr`), paired with seamless client hydration on `DOMContentLoaded`.
+- **Full Bidirectional WebSocket RPC (`ws://.../api/ws`) ([ws.rs](src/devserver/ws.rs), [server.rs](src/devserver/server.rs), [js_codegen.rs](src/compiler/js_codegen.rs)):**
+  - Implemented a pure-Rust, zero-dependency RFC 6455 WebSocket handshake (FIPS 180-4 SHA-1 + Base64 `Sec-WebSocket-Accept`) and full binary frame codec (7/16/64-bit lengths, client unmasking, Ping/Pong, Close).
+  - Added threaded `GET /api/ws` session handling in `DevServer` multiplexing JSON-RPC (`id`) and live Python generator streaming (`stream: true`) over the shared supervised CPython worker.
+  - Added browser client helpers `__zvelte_ws_rpc`, `__zvelte_ws_stream`, `<fn>_ws(...)`, and `<fn>_ws_stream(...args, onChunk)` with automatic fallback to HTTP `/api/rpc` and SSE `/api/rpc/stream`.
+- **Full AST/Token-Level JS, CSS & HTML Minifier (`[build] minify = true`) ([minify.rs](src/compiler/minify.rs)):**
+  - Added `minify_css` (strips `/* ... */` comments, collapses punctuation whitespace, removes trailing `;` before `}`, preserves strings and `calc(...)`), `minify_html`, and `minify_js_with_mappings`.
+  - Performs Dead-Code Elimination (DCE) on unused internal runtime helpers (`__safeUrl`, `__sanitizeHtml`, `__zvelte_transition`), safe collision-free mangling of compiler-internal DOM identifiers (`el_0` → `_a`, etc.), and token-level compression preserving strings, template literals, regex literals, `//# sourceMappingURL=`, and exact 1:1 ECMA-426 v3 source map line alignment (**25.9% smaller JS** & **13.8% smaller HTML/CSS** on `09-v030-router-ssr-ws`).
+- **Showcase Example & Test Suite ([examples/09-v030-router-ssr-ws](examples/09-v030-router-ssr-ws/), [tests/comprehensive_tests.rs](tests/comprehensive_tests.rs)):**
+  - Added `examples/09-v030-router-ssr-ws` showcasing all 4 `v0.3.0` features together (4 pre-rendered SSG routes, child `<PostBadge>` component, dynamic `/posts/[slug]`, WS RPC & live WS streaming, and minified content-hashed assets).
+  - Expanded Cargo test suite to **46 passing tests** (`2` unit + `44` integration tests) covering TOML routing, route matching, router codegen, SSR/SSG multi-page builds & XSS sanitization, live RFC 6455 WebSocket RPC/streaming + SSG/SPA DevServer serving, and minifier DCE/mangling/source-map alignment.
+
+---
+
 ## [0.2.1] - 2026-12-09
 
 ### 🦀 Deep-Optimized Zero-Dependency Rust (`edition = "2024"`) Core & Zig Removal

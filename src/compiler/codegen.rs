@@ -5,9 +5,11 @@ use crate::semantic::analyzer::validate_component;
 use crate::source::ast::*;
 use super::components::{compile_graph_styles, load_component_graph};
 use super::js_codegen::JsCodegen;
+use super::minify::minify_html;
 use super::native_compiler::{
     compile_native_library, generate_ctypes_bindings, parse_exported_functions,
 };
+use super::ssr::render_graph_ssr;
 use super::wasm_compiler::{compile_wasm_module, generate_wasm_js_bridge};
 
 pub struct BuildResult {
@@ -22,6 +24,8 @@ pub struct BuildResult {
     pub tailwind_utilities: usize,
     pub unocss_rules: usize,
     pub component_count: usize,
+    pub ssr_pages: usize,
+    pub uses_routing: bool,
     pub watch_paths: Vec<PathBuf>,
 }
 
@@ -245,14 +249,25 @@ pub fn build_project_with_config(
     }
 
     let styles = compile_graph_styles(&graph, &config.tailwind, &config.unocss, Some(project_dir))?;
-    let codegen_out = JsCodegen::generate_graph_bundle_with_wasm(
+    let expand_groups =
+        config.unocss.enabled && config.unocss.mode != "off" && config.unocss.variant_group;
+    let ssr_enabled = config.build.ssr || !config.routing.prerender.is_empty();
+    let root_ssr = if ssr_enabled {
+        Some(render_graph_ssr(&graph, "/", expand_groups))
+    } else {
+        None
+    };
+
+    let codegen_out = JsCodegen::generate_graph_bundle_full(
         &config.project.name,
         &graph,
         &styles,
         &config.unocss,
+        &config.routing,
         config.build.minify,
         config.build.source_maps,
         &wasm_bridge_js,
+        root_ssr.as_deref(),
     );
 
     let (final_html, final_js, js_name, map_name) = if config.build.asset_hashing {
@@ -297,6 +312,37 @@ pub fn build_project_with_config(
 
     std::fs::write(out_dir.join("index.html"), &final_html)
         .map_err(|e| format!("failed to write index.html: {}", e))?;
+
+    // Pre-render additional SSG routes configured under `[routing] prerender = [...]`
+    let mut ssr_pages = if ssr_enabled { 1usize } else { 0usize };
+    if !config.routing.prerender.is_empty() {
+        let root_gen = JsCodegen::new(&graph.components[0].component, &config.project.name);
+        let root_script_src = format!("/{}", js_name);
+        for raw_route in &config.routing.prerender {
+            let route = raw_route.trim();
+            let rel = route.trim_matches('/');
+            if rel.is_empty() || rel.contains("..") {
+                continue;
+            }
+            let page_ssr = render_graph_ssr(&graph, route, expand_groups);
+            let mut page_html = root_gen.generate_html_with_ssr(
+                Some(&styles.base_css),
+                &styles.processed_custom_style,
+                Some(&styles.utilities_css),
+                Some(&page_ssr),
+                &root_script_src,
+            );
+            if config.build.minify {
+                page_html = minify_html(&page_html);
+            }
+            let route_dir = out_dir.join(rel);
+            std::fs::create_dir_all(&route_dir)
+                .map_err(|e| format!("failed to create SSG route dir {:?}: {}", route_dir, e))?;
+            std::fs::write(route_dir.join("index.html"), &page_html)
+                .map_err(|e| format!("failed to write SSG route {}/index.html: {}", rel, e))?;
+            ssr_pages += 1;
+        }
+    }
 
     std::fs::write(out_dir.join(&js_name), &final_js)
         .map_err(|e| format!("failed to write {}: {}", js_name, e))?;
@@ -356,6 +402,15 @@ pub fn build_project_with_config(
         worker_bytes = worker_code.len();
     }
 
+    let uses_routing = config.routing.enabled
+        && (!config.routing.prerender.is_empty()
+            || config.routing.mode == "hash"
+            || !config.routing.base.is_empty()
+            || graph
+                .components
+                .iter()
+                .any(|c| JsCodegen::component_uses_routing(&c.component)));
+
     Ok(BuildResult {
         output_dir: output_dir_name.to_string(),
         js_filename: js_name,
@@ -368,6 +423,8 @@ pub fn build_project_with_config(
         tailwind_utilities: styles.tailwind_utilities,
         unocss_rules: styles.unocss_rules,
         component_count: graph.components.len(),
+        ssr_pages,
+        uses_routing,
         watch_paths,
     })
 }

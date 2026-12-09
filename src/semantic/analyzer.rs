@@ -135,6 +135,15 @@ fn is_builtin(name: &str) -> bool {
             | "onMount"
             | "onDestroy"
             | "WebAssembly"
+            | "WebSocket"
+            | "navigate"
+            | "$route"
+            | "$params"
+            | "$effect"
+            | "__zvelte_rpc"
+            | "__zvelte_rpc_stream"
+            | "__zvelte_ws_rpc"
+            | "__zvelte_ws_stream"
     )
 }
 
@@ -170,10 +179,18 @@ fn extract_script_functions_cow<'a>(script: &'a ScriptBlock, funcs: &mut FastSet
                     let fn_name = r[..paren_idx].trim();
                     if !fn_name.is_empty() {
                         funcs.insert(Cow::Borrowed(fn_name));
-                        let mut s = String::with_capacity(fn_name.len() + 7);
+                        let mut s = String::with_capacity(fn_name.len() + 10);
                         s.push_str(fn_name);
                         s.push_str("_stream");
                         funcs.insert(Cow::Owned(s));
+                        let mut ws = String::with_capacity(fn_name.len() + 3);
+                        ws.push_str(fn_name);
+                        ws.push_str("_ws");
+                        funcs.insert(Cow::Owned(ws));
+                        let mut wss = String::with_capacity(fn_name.len() + 10);
+                        wss.push_str(fn_name);
+                        wss.push_str("_ws_stream");
+                        funcs.insert(Cow::Owned(wss));
                     }
                 }
             }
@@ -357,7 +374,9 @@ fn validate_nodes<'a>(
     scope_vars: &mut FastSet<&'a str>,
 ) -> Result<(), SemanticError> {
     for node in nodes {
+        let is_builtin_tag = matches!(node.tag.as_str(), "Router" | "Route" | "Link");
         let is_component_tag = node.node_type == NodeType::Element
+            && !is_builtin_tag
             && node.tag.as_bytes().first().is_some_and(|b| b.is_ascii_uppercase());
         if is_component_tag && !imports.contains(node.tag.as_str()) {
             return Err(SemanticError::UnknownComponent(node.tag.clone()));
@@ -618,10 +637,10 @@ fn validate_expr_identifiers<'a>(
             continue;
         }
 
-        if is_ident_start(c) {
+        if is_ident_start(c) || c == b'$' {
             let start = i;
             i += 1;
-            while i < len && is_ident_cont(bytes[i]) {
+            while i < len && (is_ident_cont(bytes[i]) || bytes[i] == b'$') {
                 i += 1;
             }
             let ident = &expr[start..i];

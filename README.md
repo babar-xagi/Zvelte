@@ -7,15 +7,18 @@
 [![Python 3.10+](https://img.shields.io/badge/Language-Python%203.10+-blue.svg)](https://www.python.org/)
 [![Tailwind CSS](https://img.shields.io/badge/Styling-Tailwind%20%2B%20UnoCSS-38bdf8.svg)](https://unocss.dev/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
-[![Release: v0.2.1](https://img.shields.io/badge/Release-v0.2.1-brightgreen.svg)](https://github.com/babar-xagi/Zvelte/releases/tag/v0.2.1)
+[![Release: v0.3.0](https://img.shields.io/badge/Release-v0.3.0-brightgreen.svg)](https://github.com/babar-xagi/Zvelte/releases/tag/v0.3.0)
 
 ---
 
 ## 🌟 Highlights
 
 - 🐍 **Developed for Python:** Write Python backend functions, streaming AI generators (`yield`), database queries, and data processing directly inside your component (`<script lang="python">`).
-- 🦀 **Powered by Deep-Optimized Rust (`v0.2.1`, Zero Crate Dependencies):** Written 100% in `std`-only Rust with word-chunked `FxHasher`, compile-time ASCII LUTs, zero-copy `&[u8]` parsing, zero-clone AST validation & CSS graph compilation, stack-allocated DOM identifiers (`StackVar`), and disk-first `wasm32` sysroot detection — **`1,018.7 KB`** (`release`, `opt-level = 3`, fat LTO) or **`818.3 KB`** (`release-small`, `opt-level = "z"`) stripped binary delivering **`2.15–3.02 ms`** production builds (**3.12× faster** than legacy Rust and **1.25×–1.56× faster** pure compile CPU than Zig `ReleaseFast`!).
-- 🔥 **Rich Svelte v0.2 Directives, Lifecycles & Transitions:** Supports `{#await promise}...{:then res}...{:catch err}{/await}`, sanitized `{@html expr}`, `onMount`/`onDestroy`, `$effect` / statement `$: { ... }`, `use:action` (`update` + `destroy`), and built-in `transition:fade|fly|scale|slide`.
+- 🦀 **Powered by Deep-Optimized Rust (`v0.3.0`, Zero Crate Dependencies):** Written 100% in `std`-only Rust with word-chunked `FxHasher`, compile-time ASCII LUTs, zero-copy `&[u8]` parsing, zero-clone AST validation & CSS graph compilation, stack-allocated DOM identifiers (`StackVar`), and disk-first `wasm32` sysroot detection — **`1,167.1 KB`** (`release`, `opt-level = 3`, fat LTO) or **`906.7 KB`** (`release-small`, `opt-level = "z"`) stripped single binary compiling full multi-page SSR/SSG apps in **`~6.6 ms`**!
+- 🧭 **Client-Side Router & Multi-Page SSR/SSG (`v0.3.0`):** Built-in `<Router>`, `<Route path="...">`, `<Link to="...">`, `navigate()`, reactive `$route` & `$params`, dynamic `[slug]` / `:slug` / `[...rest]` / `*` route matching, History & Hash modes, SPA dev fallback, and build-time static HTML pre-rendering (`[build] ssr = true` + `[routing] prerender = [...]`) emitting SEO-ready `dist/<route>/index.html` with scoped `[data-zv-*]` styles and clean client hydration.
+- 🔌 **Full Bidirectional WebSocket RPC (`ws://.../api/ws`, `v0.3.0`):** Pure-Rust RFC 6455 WebSocket server (FIPS 180-4 SHA-1 + Base64 handshake and binary frame codec) multiplexing JSON-RPC (`<fn>_ws(...)`) and live Python generator push streaming (`<fn>_ws_stream(...)`) with automatic HTTP/SSE fallback.
+- 🗜️ **Full Token-Level JS/CSS/HTML Minifier (`[build] minify = true`, `v0.3.0`):** Real CSS minification (preserving `calc(...)` and strings), Dead-Code Elimination (DCE) on unused internal runtime helpers (`__safeUrl`, `__sanitizeHtml`, `__zvelte_transition`), safe collision-free mangling of compiler-internal DOM identifiers, and 1:1 ECMA-426 v3 source map line alignment (**25.9% smaller JS** & **13.8% smaller HTML/CSS** on `09-v030-router-ssr-ws`).
+- 🔥 **Rich Svelte Directives, Lifecycles & Transitions:** Supports `{#await promise}...{:then res}...{:catch err}{/await}`, sanitized `{@html expr}`, `onMount`/`onDestroy`, `$effect` / statement `$: { ... }`, `use:action` (`update` + `destroy`), and built-in `transition:fade|fly|scale|slide`.
 - 📡 **Python SSE Streaming (`POST /api/rpc/stream`):** Stream Python sync/async generator tokens chunk-by-chunk over Server-Sent Events directly into reactive UI state via `<fn>_stream(...)`.
 - 🧩 **Zero-Dep `wasm32` Target (`<script context="wasm">`):** Compiles numeric/control-flow Rust compute functions (`i32`, `i64`, `f32`, `f64`, recursion, loops) directly to standalone `.wasm` via Zvelte's built-in bytecode emitter (or optional `rustc --target wasm32-unknown-unknown`) with automatic `WebAssembly` JS bindings.
 - 🛡️ **XSS Hardening & Cache-Busting Assets:** Sanitizes `{@html}` payloads (`__sanitizeHtml`) and `href`/`src`/`action`/`formaction` URLs (`__safeUrl`), alongside optional `[build] asset_hashing = true` content-hashed `app.<8hex>.js` + `.js.map`.
@@ -24,7 +27,7 @@
 - 🗺️ **ECMA-426 v3 Source Maps (`[build] source_maps = true`):** Emits Base64 VLQ `dist/app.js.map` (`//# sourceMappingURL=...`) and dev endpoint `/app.js.map` mapping generated JS back to every imported `.zvelte` file.
 - 🎨 **Full Built-In Tailwind CSS & UnoCSS (Zero Node.js):** Attributify Mode, Nested Variant Groups, `[unocss.shortcuts]`, preset-uno shorthands, `@apply` / `--at-apply:` / `@screen` / `theme()` — compiled purely in Rust with zero `npm` or `node_modules`.
 - 🎯 **Svelte-Style Fine-Grained Reactivity:** Zero Virtual DOM overhead. Supports `$:` derived & effect blocks, client `<script>` state compilation, `on:event|preventDefault` / `onclick` / `click` handlers, `{#if}` / `{:else if}`, `{#each items as item, idx}`, and two-way bindings with hierarchical scope cleanup (`__clear_scope`).
-- 🔥 **Live Hot Reload Dev Server:** Built-in HTTP server (`zvelte dev`) with automatic port fallback, transitive `hot_reload` file watching, `/api/rpc` + `/api/rpc/stream` SSE + `/app.wasm` + `/app.js.map`, and supervised CPython worker restarts.
+- 🔥 **Live Hot Reload Dev Server:** Built-in HTTP & RFC 6455 WebSocket server (`zvelte dev`) with automatic port fallback, SPA/SSG route serving, transitive `hot_reload` file watching, `/api/rpc` + `/api/rpc/stream` SSE + `/api/ws` WebSocket + `/app.wasm` + `/app.js.map`, and supervised CPython worker restarts.
 - 📁 **Deterministic Two-File Scaffold:** `zvelte new my-app` generates **strictly** `app.toml` and `app.zvelte`. Zero configuration noise, no `package.json`, no webpack, no `node_modules`.
 
 ---
@@ -88,7 +91,7 @@ is_loading: bool = false
 - ⚙️ **[Configuration Reference](docs/CONFIGURATION.md):** Complete `app.toml` reference.
 - 🛠️ **[CLI Reference Manual](docs/CLI_REFERENCE.md):** `new`, `check`, `build`, `dev`, and `clean`.
 - ⚡ **[Benchmarks](docs/BENCHMARKS.md)** & **[Deep-Optimized Rust vs. Zig Comparison (`v0.2.1`)](comparison.md):** Measured 4-way latency, pure-CPU throughput, binary size, peak RSS, and 31/31 byte-for-byte parity.
-- 🗺️ **[Roadmap](ROADMAP.md)** & **[Changelog](CHANGELOG.md):** What's done, what's remaining (`v0.3.0+`), and release history.
+- 🗺️ **[Roadmap](ROADMAP.md)** & **[Changelog](CHANGELOG.md):** What's done (`v0.3.0`), what's remaining (`v0.4.0+` / `v1.0.0`), and release history.
 
 ---
 
@@ -104,6 +107,7 @@ Browse working example applications in [`examples/`](examples/):
 - ⚡ **[06-unocss-showcase](examples/06-unocss-showcase/):** Full UnoCSS playground featuring Attributify Mode, nested variant groups, TOML `[unocss.shortcuts]`, `--at-apply:`, `@screen`, `theme()`, and Python RPC.
 - 🧩 **[07-components-slots](examples/07-components-slots/):** Multi-file `.zvelte` imports, `export let` + `$props()`, two-way `bind:count`, default & named `<slot>`s with fallbacks, scoped CSS (`[data-zv-*]`, `:global(...)`), ECMA-426 v3 source maps, and Python RPC.
 - 🔥 **[08-v020-showcase](examples/08-v020-showcase/):** `{#await}` blocks, `{@html}` + XSS URL hardening, `onMount`/`onDestroy`/`$effect`, `use:action`, `transition:fade`, Python generator SSE streaming, executable `app.wasm` (`wasm32`), and content-hashed `app.<8hex>.js` assets.
+- 🧭 **[09-v030-router-ssr-ws](examples/09-v030-router-ssr-ws/):** Client-side `<Router>`/`<Route path="/posts/[slug]">`/`<Link>`/`navigate()`, 4 pre-rendered multi-page SSR/SSG routes (`dist/posts/rust-core/index.html`, etc.) with scoped `<PostBadge>` child component, bidirectional RFC 6455 WebSocket RPC & live streaming (`<fn>_ws` / `<fn>_ws_stream`), and full token-level JS/CSS/HTML minification with DCE & source maps.
 
 ---
 
@@ -118,7 +122,7 @@ cd Zvelte
 
 # 2. Build deep-optimized release binary via Cargo (opt-level = 3, fat LTO, stripped)
 cargo build --release
-# (Or build the smaller 818 KB binary with opt-level = "z":)
+# (Or build the smaller 906.7 KB binary with opt-level = "z":)
 # cargo build --profile release-small
 
 # 3. Copy or link to your PATH
@@ -210,35 +214,40 @@ flowchart TD
         PARSER["Zero-Copy SFC Parser & Graph (parser.rs / components.rs)"]
         SEM["Zero-Clone Semantic Analyzer (analyzer.rs)"]
         STYLE["Scoped CSS + Tailwind + UnoCSS (components.rs / tailwind.rs / unocss.rs)"]
+        SSR["Build-Time SSR & Multi-Page SSG (ssr.rs)"]
         WASM["WebAssembly Emitter (wasm_compiler.rs)"]
-        PYGEN["Merged Python + SSE Worker Gen (codegen.rs)"]
-        JSGEN["Reactive DOM, Lifecycle & Source Map Codegen (js_codegen.rs)"]
+        PYGEN["Merged Python + SSE/WS Worker Gen (codegen.rs)"]
+        JSGEN["Reactive DOM, Router, WS & Source Map Codegen (js_codegen.rs)"]
+        MIN["Token-Level JS/CSS/HTML Minifier + DCE (minify.rs)"]
     end
 
     subgraph Runtime["Execution Backends"]
-        PYWORKER["worker.py (CPython RPC & Generator SSE)"]
-        CLIENT["Browser Client (DOM + WebAssembly + RPC/SSE)"]
+        PYWORKER["worker.py (CPython RPC, SSE & WS Stream)"]
+        CLIENT["Browser Client (SSR Hydration + Router + WebAssembly + WS/SSE)"]
     end
 
     TOML --> CFG
     SFC --> PARSER
     PARSER --> SEM
     SEM --> STYLE
+    SEM --> SSR
     SEM --> WASM
     STYLE --> JSGEN
+    SSR --> MIN
     WASM --> JSGEN
+    JSGEN --> MIN
     SEM --> PYGEN
 
     PYGEN --> PYWORKER
-    JSGEN --> CLIENT
-    CLIENT == JSON-RPC & SSE (/api/rpc & /api/rpc/stream) ==> PYWORKER
+    MIN --> CLIENT
+    CLIENT == "JSON-RPC, SSE & RFC 6455 WebSocket (/api/ws)" ==> PYWORKER
 ```
 
 ---
 
 ## 🧪 Testing
 
-Run the full Rust compiler, codegen, WASM, Tailwind/UnoCSS, and live DevServer test suite (**41 tests**):
+Run the full Rust compiler, router, SSR/SSG, WebSocket, minifier, WASM, Tailwind/UnoCSS, and live DevServer test suite (**46 tests**):
 
 ```bash
 cargo test -- --test-threads=1

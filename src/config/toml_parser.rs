@@ -53,6 +53,53 @@ fn strip_toml_comment(val: &str) -> &str {
     val.trim()
 }
 
+fn parse_toml_string_array(raw: &str) -> Result<Vec<String>, TomlError> {
+    let trimmed = raw.trim();
+    if !trimmed.starts_with('[') || !trimmed.ends_with(']') {
+        return Err(TomlError::InvalidValue(raw.to_string()));
+    }
+    let inner = trimmed[1..trimmed.len() - 1].trim();
+    if inner.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut out = Vec::new();
+    let bytes = inner.as_bytes();
+    let len = bytes.len();
+    let mut i = 0usize;
+    while i < len {
+        while i < len && (bytes[i].is_ascii_whitespace() || bytes[i] == b',') {
+            i += 1;
+        }
+        if i >= len {
+            break;
+        }
+        let q = bytes[i];
+        if q == b'"' || q == b'\'' {
+            i += 1;
+            let start = i;
+            while i < len && bytes[i] != q {
+                if bytes[i] == b'\\' && i + 1 < len {
+                    i += 2;
+                } else {
+                    i += 1;
+                }
+            }
+            if i >= len {
+                return Err(TomlError::InvalidValue(raw.to_string()));
+            }
+            out.push(inner[start..i].to_string());
+            i += 1;
+        } else {
+            let start = i;
+            while i < len && bytes[i] != b',' && !bytes[i].is_ascii_whitespace() {
+                i += 1;
+            }
+            out.push(inner[start..i].to_string());
+        }
+    }
+    Ok(out)
+}
+
 pub fn parse_app_toml(source: &str) -> Result<AppConfig, TomlError> {
     let mut config = AppConfig::default();
     let mut current_section: &str = "";
@@ -148,6 +195,29 @@ pub fn parse_app_toml(source: &str) -> Result<AppConfig, TomlError> {
                     "minify" => config.build.minify = val_unquoted == "true",
                     "source_maps" => config.build.source_maps = val_unquoted == "true",
                     "asset_hashing" => config.build.asset_hashing = val_unquoted == "true",
+                    "ssr" => config.build.ssr = val_unquoted == "true",
+                    _ => {}
+                },
+                "routing" | "router" => match key {
+                    "enabled" => config.routing.enabled = val_unquoted == "true",
+                    "mode" => {
+                        if matches!(val_unquoted, "history" | "hash") {
+                            config.routing.mode = val_unquoted.to_string();
+                        } else {
+                            return Err(TomlError::InvalidValue(val_unquoted.to_string()));
+                        }
+                    }
+                    "base" => config.routing.base = val_unquoted.to_string(),
+                    "prerender" | "routes" => {
+                        config.routing.prerender = parse_toml_string_array(val_str)?;
+                    }
+                    _ => {}
+                },
+                "ssr" => match key {
+                    "enabled" => config.build.ssr = val_unquoted == "true",
+                    "prerender" | "routes" => {
+                        config.routing.prerender = parse_toml_string_array(val_str)?;
+                    }
                     _ => {}
                 },
                 "tailwind" | "style" => match key {

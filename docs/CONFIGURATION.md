@@ -41,6 +41,12 @@ mode = "auto"                # Options: "auto", "builtin", "cli", "off"
 [unocss.shortcuts]
 uno-btn = "px-4 py-2 rounded-lg font-semibold hover:(opacity-90 scale-105)"
 
+[routing]
+enabled = true
+mode = "history"             # Options: "history", "hash"
+base = ""                    # Optional base path prefix (e.g. "/app")
+prerender = ["/", "/about"]  # Routes to pre-render to dist/<route>/index.html
+
 [dev]
 host = "127.0.0.1"
 port = 3000
@@ -51,7 +57,8 @@ open_browser = false
 output = "dist"              # Alias: out_dir
 cache = ".zvelte"
 optimization = "release"
-minify = false
+ssr = false                  # Set true to pre-render static HTML into dist/index.html
+minify = false               # Token-level JS/CSS/HTML compression + DCE + internal mangling
 source_maps = true
 asset_hashing = false        # Set true to emit content-hashed app.<8hex>.js + .map
 ```
@@ -116,7 +123,16 @@ asset_hashing = false        # Set true to emit content-hashed app.<8hex>.js + .
 | `mode` | string | `"auto"` | `"auto"` / `"builtin"` (built-in Rust engine), `"cli"` (external `unocss` CLI), or `"off"`. |
 | `[unocss.shortcuts]` | key=value map | empty | Custom composable shortcut definitions (e.g., `btn = "px-4 py-2 rounded-lg"`). Alias: `[shortcuts]`. |
 
-### 7. `[dev]`
+### 7. `[routing]` / `[router]` & `[ssr]` (`v0.3.0+`)
+| Section / Key | Type | Default | Description |
+|---|---|---|---|
+| `[routing] enabled` | bool | `true` | Enables router configuration when routing components or `[routing]` are used. |
+| `[routing] mode` | string | `"history"` | Navigation transport: `"history"` (`history.pushState` + `popstate`) or `"hash"` (`#/path` + `hashchange`). |
+| `[routing] base` | string | `""` | Optional base URL path prefix stripped/prepended on History navigation. |
+| `[routing] prerender` | string[] | `[]` | List of routes to pre-render as multi-page SSG HTML (`dist/<route>/index.html`). Alias: `routes` (also accepted inside `[ssr]`). |
+| `[ssr] enabled` | bool | `false` | Convenience alias for `[build] ssr = true`. |
+
+### 8. `[dev]`
 | Key | Type | Default | Description |
 |---|---|---|---|
 | `host` | string | `"127.0.0.1"` | Bind IP address. |
@@ -124,13 +140,14 @@ asset_hashing = false        # Set true to emit content-hashed app.<8hex>.js + .
 | `hot_reload` | bool | `true` | Watches `app.toml`, entry `.zvelte`, and imported child `.zvelte` files for edits, recompiles `.zvelte/dev`, restarts Python worker, and reloads connected browsers. |
 | `open_browser` | bool | `false` | Browser auto-open option flag. |
 
-### 8. `[build]`
+### 9. `[build]`
 | Key | Type | Default | Description |
 |---|---|---|---|
 | `output` / `out_dir` | string | `"dist"` | Directory where `zvelte build` writes production artifacts (`zvelte clean` removes this directory). |
 | `cache` | string | `".zvelte"` | Cache directory removed on `zvelte clean`. |
 | `optimization` | string | `"release"` | Build optimization label. |
-| `minify` | bool | `false` | Strips blank lines, comments, and leading whitespace in built HTML/CSS/JS outputs when `true`. |
+| `ssr` | bool | `false` | Enables build-time SSR HTML pre-rendering inside `<div id="app" data-zvelte-ssr="true">` with client hydration (`v0.3.0+`). |
+| `minify` | bool | `false` | Runs token-level CSS/HTML/JS compression, Dead-Code Elimination (DCE) on unused runtime helpers, and safe compiler-internal identifier mangling while preserving 1:1 Source Map v3 line alignment (`v0.3.0+`). |
 | `source_maps` | bool | `true` | Emits ECMA-426 Base64 VLQ Source Map v3 (`app.js.map`) + `//# sourceMappingURL=...` for multi-file debugging (`v0.1.0+`). |
 | `asset_hashing` | bool | `false` | Emits cache-busted content-hashed `app.<8hex>.js` + `.js.map` and rewrites `<script src>` automatically (`v0.2.0+`). |
 

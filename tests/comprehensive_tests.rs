@@ -13,15 +13,18 @@ use zvelte::cli::scaffold::{create_project, validate_project_name};
 use zvelte::compiler::codegen::{build_project, generate_python_worker};
 use zvelte::compiler::components::{compute_scope_attr, load_component_graph, scope_component_css};
 use zvelte::compiler::js_codegen::JsCodegen;
+use zvelte::compiler::minify::{minify_css, minify_html, minify_js, minify_js_with_mappings};
 use zvelte::compiler::native_compiler::{
     compile_native_library, generate_ctypes_bindings, parse_exported_functions,
 };
+use zvelte::compiler::ssr::{match_route_pattern, render_graph_ssr};
 use zvelte::compiler::tailwind::compile_tailwind;
 use zvelte::compiler::unocss::{compile_all_styles, expand_variant_groups};
 use zvelte::compiler::wasm_compiler::compile_wasm_module;
 use zvelte::config::toml_parser::{parse_app_toml, TomlError};
 use zvelte::config::types::{AppMode, Renderer, TailwindConfig, UnoCssConfig};
 use zvelte::devserver::server::DevServer;
+use zvelte::devserver::ws::{compute_ws_accept_key, read_ws_frame, WsOpcode};
 use zvelte::semantic::analyzer::{analyze, SemanticError};
 use zvelte::source::ast::{NodeType, ScriptContext, ScriptLang};
 use zvelte::source::parser::{parse_component, ParseError};
@@ -580,6 +583,7 @@ fn test_all_repo_examples_check_and_build() {
         "06-unocss-showcase",
         "07-components-slots",
         "08-v020-showcase",
+        "09-v030-router-ssr-ws",
     ];
 
     for ex in examples {
@@ -653,6 +657,36 @@ fn test_all_repo_examples_check_and_build() {
             assert!(html.contains(&format!("src=\"{}\"", res.js_filename)));
             assert!(wasm.starts_with(b"\0asm\x01\0\0\0"));
             assert!(!tmp.path().join("dist/app.js").exists());
+        }
+        if ex == "09-v030-router-ssr-ws" {
+            assert!(res.uses_routing, "expected 09-v030-router-ssr-ws to detect routing");
+            assert_eq!(res.ssr_pages, 4, "expected 4 pre-rendered SSG routes");
+            assert!(res.worker_bytes > 0, "expected generated worker.py");
+            assert!(res.source_map_bytes > 0, "expected minified source map");
+            assert!(
+                res.js_filename.starts_with("app.") && res.js_filename != "app.js",
+                "expected content-hashed js filename, got {}",
+                res.js_filename
+            );
+            let root_html = fs::read_to_string(tmp.path().join("dist/index.html")).unwrap();
+            assert!(root_html.contains("data-zvelte-ssr=\"true\""));
+            assert!(root_html.contains("Welcome to Zvelte v0.3.0"));
+            assert!(root_html.contains("calc(100% - 0.5rem)"));
+            assert!(!root_html.contains("/* Scoped layout container"));
+            let about_html = fs::read_to_string(tmp.path().join("dist/about/index.html")).unwrap();
+            assert!(about_html.contains("About Zvelte v0.3.0"));
+            assert!(about_html.contains(&format!("src=\"/{}\"", res.js_filename)));
+            let post_html =
+                fs::read_to_string(tmp.path().join("dist/posts/rust-core/index.html")).unwrap();
+            assert!(post_html.contains("Article: rust-core"));
+            assert!(post_html.contains("Full URL path: /posts/rust-core"));
+            let ws_post_html =
+                fs::read_to_string(tmp.path().join("dist/posts/websockets/index.html")).unwrap();
+            assert!(ws_post_html.contains("Article: websockets"));
+            let js = fs::read_to_string(tmp.path().join("dist").join(&res.js_filename)).unwrap();
+            assert!(js.contains("__zvelte_ws_rpc"));
+            assert!(js.contains("__matchRoute"));
+            assert!(!js.contains("function __sanitizeHtml("), "unused __sanitizeHtml should be DCE-pruned");
         }
     }
 }
@@ -1938,4 +1972,489 @@ pub extern "C" fn scale_f64(a: i32, f: f64) -> f64 {
     assert_eq!(res2.js_filename, "app.js");
     assert!(!tmp.path().join("dist").join(&res1.js_filename).exists());
     assert!(tmp.path().join("dist/app.js").exists());
+}
+
+
+// =========================================================================
+// 12. v0.3.0 — Client Router, SSR/SSG Multi-Page Build, WebSocket RPC & Minifier
+// =========================================================================
+
+#[test]
+fn test_v030_routing_toml_parser_and_route_matching() {
+    let cfg = parse_app_toml(
+        r#"
+[project]
+name = "routed-app"
+
+[routing]
+enabled = true
+mode = "hash"
+base = "/app"
+prerender = ["/", "/about", "/posts/hello-world"]
+
+[build]
+output = "dist"
+ssr = true
+minify = true
+"#,
+    )
+    .expect("parse routing & ssr config");
+
+    assert!(cfg.routing.enabled);
+    assert_eq!(cfg.routing.mode, "hash");
+    assert_eq!(cfg.routing.base, "/app");
+    assert_eq!(
+        cfg.routing.prerender,
+        vec!["/", "/about", "/posts/hello-world"]
+    );
+    assert!(cfg.build.ssr);
+    assert!(cfg.build.minify);
+
+    // `[ssr]` convenience section alias
+    let cfg_alias = parse_app_toml(
+        r#"
+[ssr]
+enabled = true
+routes = ["/", "/docs/intro"]
+"#,
+    )
+    .expect("parse [ssr] alias");
+    assert!(cfg_alias.build.ssr);
+    assert_eq!(cfg_alias.routing.prerender, vec!["/", "/docs/intro"]);
+
+    // Invalid routing mode fails cleanly
+    let bad = parse_app_toml("[routing]\nmode = \"invalid_mode\"\n");
+    assert!(matches!(bad, Err(TomlError::InvalidValue(_))));
+
+    // Route pattern matcher checks
+    assert_eq!(match_route_pattern("/", "/").unwrap().len(), 0);
+    assert!(match_route_pattern("/", "/about").is_none());
+    assert_eq!(match_route_pattern("/about", "/about/").unwrap().len(), 0);
+
+    let slug_params = match_route_pattern("/posts/[slug]", "/posts/rust%20core").unwrap();
+    assert_eq!(slug_params.get("slug").map(String::as_str), Some("rust core"));
+
+    let colon_params = match_route_pattern("/users/:id/settings", "/users/42/settings").unwrap();
+    assert_eq!(colon_params.get("id").map(String::as_str), Some("42"));
+    assert!(match_route_pattern("/users/:id/settings", "/users/42").is_none());
+
+    let rest_params = match_route_pattern("/docs/[...path]", "/docs/api/v3/router").unwrap();
+    assert_eq!(rest_params.get("path").map(String::as_str), Some("api/v3/router"));
+
+    assert!(match_route_pattern("*", "/anything/at/all").is_some());
+}
+
+#[test]
+fn test_v030_client_router_link_route_switch_and_codegen() {
+    let src = r#"
+<script>
+let greeting = "Hello Router";
+function goPost() {
+  navigate("/posts/hello");
+}
+</script>
+<nav>
+  <Link to="/" class="lnk">Home</Link>
+  <Link to="/posts/hello">Post</Link>
+  <button on:click={goPost}>Go</button>
+</nav>
+<Router>
+  <Route path="/"><h1>{greeting}</h1></Route>
+  <Route path="/posts/[slug]"><h2>Post: {$params.slug} ({$route.path})</h2></Route>
+  <Route path="*"><p>Not found: {$route.path}</p></Route>
+</Router>
+"#;
+    let comp = parse_component(src).expect("parse router component");
+    let cfg = parse_app_toml("[app]\nmode = \"python\"\n").unwrap();
+    assert!(analyze(comp.clone(), &cfg).is_ok());
+
+    assert!(JsCodegen::component_uses_routing(&comp));
+
+    let mut codegen = JsCodegen::new(&comp, "router-test");
+    let out = codegen.generate();
+    assert!(out.js.contains("function __matchRoute("));
+    assert!(out.js.contains("function navigate("));
+    assert!(out.js.contains("window.addEventListener(\"popstate\""));
+    assert!(out.js.contains("event.preventDefault(); navigate("));
+    assert!(out.js.contains("__rtkey"));
+    assert!(out.js.contains("$params.slug"));
+    assert!(out.js.contains("$route.path"));
+
+    // Non-built-in capitalized tag still fails semantic validation
+    let bad = parse_component("<div><MissingWidget /></div>").unwrap();
+    assert_eq!(
+        analyze(bad, &cfg).unwrap_err(),
+        SemanticError::UnknownComponent("MissingWidget".to_string())
+    );
+}
+
+#[test]
+fn test_v030_ssr_and_multi_page_ssg_prerendering() {
+    let tmp = TempDir::new("ssr_ssg");
+    fs::create_dir_all(tmp.path().join("components")).unwrap();
+    fs::write(
+        tmp.path().join("app.toml"),
+        r#"
+[project]
+name = "ssr-site"
+
+[routing]
+enabled = true
+mode = "history"
+prerender = ["/", "/about", "/posts/hello-world"]
+
+[build]
+output = "dist"
+ssr = true
+minify = false
+"#,
+    )
+    .unwrap();
+    fs::write(
+        tmp.path().join("components/Banner.zvelte"),
+        r#"<script>
+export let label = "Default";
+</script>
+<div class="banner"><b>{label}</b>: <slot>FallbackSlot</slot></div>
+<style>
+.banner { padding: 8px; }
+</style>
+"#,
+    )
+    .unwrap();
+    fs::write(
+        tmp.path().join("app.zvelte"),
+        r#"<script>
+import Banner from './components/Banner.zvelte';
+let items = ["Alpha", "Beta"];
+let showExtra = true;
+let rawMarkup = "<em>Trusted</em><scr" + "ipt>alert(1)</scr" + "ipt><img src=x onerror=evil()>";
+</script>
+<Banner label="Site"><span>Slotted Body</span></Banner>
+<Router>
+  <Route path="/">
+    <h1>Home Page</h1>
+    {#if showExtra}
+      <ul>
+        {#each items as item}
+          <li>{item}</li>
+        {/each}
+      </ul>
+    {/if}
+    <div>{@html rawMarkup}</div>
+  </Route>
+  <Route path="/about">
+    <h1>About Us</h1>
+  </Route>
+  <Route path="/posts/[slug]">
+    <h1>Post: {$params.slug}</h1>
+    <p>Path is {$route.path}</p>
+  </Route>
+</Router>
+<style>
+h1 { font-weight: 700; }
+</style>
+"#,
+    )
+    .unwrap();
+
+    // Direct SSR graph test
+    let graph = load_component_graph(tmp.path(), "app.zvelte").expect("load graph");
+    let post_ssr = render_graph_ssr(&graph, "/posts/hello-world", false);
+    assert!(post_ssr.contains("Post: hello-world"));
+    assert!(post_ssr.contains("Path is /posts/hello-world"));
+    assert!(post_ssr.contains("Slotted Body"));
+    assert!(post_ssr.contains("data-zv-"));
+    assert!(!post_ssr.contains("Home Page"));
+
+    // Full multi-page build
+    let res = build_project(tmp.path(), "dist").expect("build ssr/ssg");
+    assert!(res.uses_routing);
+    assert_eq!(res.ssr_pages, 3);
+
+    let root_html = fs::read_to_string(tmp.path().join("dist/index.html")).unwrap();
+    assert!(root_html.contains("data-zvelte-ssr=\"true\""));
+    assert!(root_html.contains("<h1>Home Page</h1>") || root_html.contains("Home Page"));
+    assert!(root_html.contains("Alpha"));
+    assert!(root_html.contains("Beta"));
+    assert!(root_html.contains("<em>Trusted</em>"));
+    assert!(!root_html.contains("<script>alert(1)</script>"));
+    assert!(!root_html.contains("onerror="));
+
+    let about_html = fs::read_to_string(tmp.path().join("dist/about/index.html")).unwrap();
+    assert!(about_html.contains("About Us"));
+    assert!(!about_html.contains("Home Page"));
+    assert!(about_html.contains("src=\"/app.js\""));
+
+    let post_html =
+        fs::read_to_string(tmp.path().join("dist/posts/hello-world/index.html")).unwrap();
+    assert!(post_html.contains("Post: hello-world"));
+    assert!(post_html.contains("Path is /posts/hello-world"));
+    assert!(post_html.contains("src=\"/app.js\""));
+}
+
+#[test]
+fn test_v030_rfc6455_websocket_handshake_and_live_devserver_ws_rpc() {
+    // 1. Exact RFC 6455 Section 1.3 handshake test vector
+    assert_eq!(
+        compute_ws_accept_key("dGhlIHNhbXBsZSBub25jZQ=="),
+        "s3pPLMBiTxaQ9kYGzzhZRbK+xOo="
+    );
+
+    // Helper: write a masked RFC 6455 client-to-server frame
+    fn write_masked_client_frame(stream: &mut TcpStream, opcode: u8, payload: &[u8]) {
+        let mask: [u8; 4] = [0x37, 0xfa, 0x21, 0x3d];
+        let mut frame = Vec::with_capacity(14 + payload.len());
+        frame.push(0x80 | (opcode & 0x0f));
+        let len = payload.len();
+        if len < 126 {
+            frame.push(0x80 | (len as u8));
+        } else if len <= 65535 {
+            frame.push(0x80 | 126);
+            frame.extend_from_slice(&(len as u16).to_be_bytes());
+        } else {
+            frame.push(0x80 | 127);
+            frame.extend_from_slice(&(len as u64).to_be_bytes());
+        }
+        frame.extend_from_slice(&mask);
+        for (i, &b) in payload.iter().enumerate() {
+            frame.push(b ^ mask[i & 3]);
+        }
+        stream.write_all(&frame).unwrap();
+        stream.flush().unwrap();
+    }
+
+    // 2. Boot live DevServer with Python server functions + router + SSG prerender
+    let proj = TempDir::new("dev_ws_router");
+    fs::write(
+        proj.path().join("app.toml"),
+        r#"
+[project]
+name = "ws-router"
+
+[app]
+mode = "hybrid"
+
+[routing]
+enabled = true
+mode = "history"
+prerender = ["/", "/posts/hello-world"]
+
+[build]
+ssr = true
+"#,
+    )
+    .unwrap();
+    fs::write(
+        proj.path().join("app.zvelte"),
+        r#"<script lang="python" context="server">
+def ws_double(n):
+    return n * 2
+
+def ws_stream(prefix, count):
+    for i in range(count):
+        yield f"{prefix}:{i}"
+</script>
+<Router>
+  <Route path="/"><h1>WS Home</h1></Route>
+  <Route path="/posts/[slug]"><h1>WS Post: {$params.slug}</h1></Route>
+</Router>
+"#,
+    )
+    .unwrap();
+
+    let probe = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = probe.local_addr().unwrap().port();
+    drop(probe);
+
+    let proj_clone = proj.path().to_path_buf();
+    let handle = thread::spawn(move || {
+        let mut srv = DevServer::new(&proj_clone, "127.0.0.1", port).expect("bind ws server");
+        srv.serve(Some(3)).expect("serve 3 requests");
+    });
+
+    let mut conn = None;
+    for _ in 0..50 {
+        if let Ok(s) = TcpStream::connect(format!("127.0.0.1:{}", port)) {
+            conn = Some(s);
+            break;
+        }
+        thread::sleep(Duration::from_millis(20));
+    }
+
+    // Request 1: RFC 6455 WebSocket upgrade on GET /api/ws + full bidirectional exchange
+    {
+        let mut s = conn.expect("connect to DevServer");
+        s.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        let req = concat!(
+            "GET /api/ws HTTP/1.1\r\n",
+            "Host: 127.0.0.1\r\n",
+            "Upgrade: websocket\r\n",
+            "Connection: Upgrade\r\n",
+            "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n",
+            "Sec-WebSocket-Version: 13\r\n\r\n"
+        );
+        s.write_all(req.as_bytes()).unwrap();
+
+        // Read HTTP 101 headers byte-by-byte to avoid consuming any WS frame bytes
+        let mut hdr_bytes = Vec::new();
+        let mut b = [0u8; 1];
+        while !hdr_bytes.ends_with(b"\r\n\r\n") {
+            s.read_exact(&mut b).unwrap();
+            hdr_bytes.push(b[0]);
+        }
+        let hdr = String::from_utf8_lossy(&hdr_bytes);
+        assert!(hdr.starts_with("HTTP/1.1 101 Switching Protocols"), "got: {}", hdr);
+        assert!(
+            hdr.contains("Sec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo="),
+            "got: {}",
+            hdr
+        );
+
+        // 1a. JSON heartbeat ping -> pong
+        write_masked_client_frame(&mut s, 0x1, br#"{"type":"ping"}"#);
+        let f_pong = read_ws_frame(&mut s).unwrap().expect("json pong frame");
+        assert_eq!(f_pong.opcode, WsOpcode::Text);
+        assert_eq!(String::from_utf8_lossy(&f_pong.payload), r#"{"type":"pong"}"#);
+
+        // 1b. RFC 6455 binary Ping (0x9) -> Pong (0xA) echoing payload
+        write_masked_client_frame(&mut s, 0x9, b"hb-42");
+        let f_ws_pong = read_ws_frame(&mut s).unwrap().expect("ws pong frame");
+        assert_eq!(f_ws_pong.opcode, WsOpcode::Pong);
+        assert_eq!(f_ws_pong.payload, b"hb-42");
+
+        // 1c. Multiplexed JSON-RPC over WS -> Python ws_double(21) == 42
+        write_masked_client_frame(
+            &mut s,
+            0x1,
+            br#"{"id":7,"method":"ws_double","params":[21]}"#,
+        );
+        let f_rpc = read_ws_frame(&mut s).unwrap().expect("rpc result frame");
+        assert_eq!(f_rpc.opcode, WsOpcode::Text);
+        let rpc_txt = String::from_utf8_lossy(&f_rpc.payload);
+        assert!(rpc_txt.contains("\"result\": 42"), "got: {}", rpc_txt);
+        assert!(rpc_txt.contains("\"id\": 7"), "got: {}", rpc_txt);
+
+        // 1d. Live generator streaming over WS -> 3 chunks + done: true
+        write_masked_client_frame(
+            &mut s,
+            0x1,
+            br#"{"id":9,"method":"ws_stream","params":["rust",3],"stream":true}"#,
+        );
+        let mut stream_frames = Vec::new();
+        for _ in 0..4 {
+            let f = read_ws_frame(&mut s).unwrap().expect("stream frame");
+            assert_eq!(f.opcode, WsOpcode::Text);
+            stream_frames.push(String::from_utf8_lossy(&f.payload).into_owned());
+        }
+        let joined = stream_frames.join("\n");
+        assert!(joined.contains("\"chunk\": \"rust:0\""), "got: {}", joined);
+        assert!(joined.contains("\"chunk\": \"rust:1\""), "got: {}", joined);
+        assert!(joined.contains("\"chunk\": \"rust:2\""), "got: {}", joined);
+        assert!(joined.contains("\"done\": true"), "got: {}", joined);
+        assert!(joined.contains("\"id\": 9"), "got: {}", joined);
+
+        // 1e. Graceful Close handshake (0x8)
+        write_masked_client_frame(&mut s, 0x8, &[]);
+        let f_close = read_ws_frame(&mut s).unwrap().expect("close ack frame");
+        assert_eq!(f_close.opcode, WsOpcode::Close);
+    }
+
+    // Request 2: Pre-rendered SSG route served directly at GET /posts/hello-world
+    {
+        let mut s = TcpStream::connect(format!("127.0.0.1:{}", port)).unwrap();
+        s.write_all(b"GET /posts/hello-world HTTP/1.1\r\nHost: localhost\r\n\r\n")
+            .unwrap();
+        let mut resp = String::new();
+        s.read_to_string(&mut resp).unwrap();
+        assert!(resp.starts_with("HTTP/1.1 200 OK"), "got: {}", resp);
+        assert!(resp.contains("WS Post: hello-world"), "got: {}", resp);
+    }
+
+    // Request 3: Non-prerendered dynamic route served via SPA history fallback
+    {
+        let mut s = TcpStream::connect(format!("127.0.0.1:{}", port)).unwrap();
+        s.write_all(b"GET /posts/dynamic-live HTTP/1.1\r\nHost: localhost\r\n\r\n")
+            .unwrap();
+        let mut resp = String::new();
+        s.read_to_string(&mut resp).unwrap();
+        assert!(resp.starts_with("HTTP/1.1 200 OK"), "got: {}", resp);
+        assert!(resp.contains("data-zvelte-ssr=\"true\""), "got: {}", resp);
+    }
+
+    handle.join().expect("server thread finishes after 3 requests");
+}
+
+#[test]
+fn test_v030_full_js_css_html_minifier_dce_and_mangling() {
+    // 1. CSS minification preserves strings & calc() while stripping comments & trailing semicolons
+    let raw_css = r#"
+/* Banner header styles */
+.card > .title {
+  width: calc(100% - 2rem);
+  content: "hello   /* not a comment */  world";
+  padding: 12px 16px;
+}
+"#;
+    let min_css = minify_css(raw_css);
+    assert!(!min_css.contains("Banner header"));
+    assert!(min_css.contains("calc(100% - 2rem)"));
+    assert!(min_css.contains("\"hello   /* not a comment */  world\""));
+    assert!(min_css.contains("padding:12px 16px}"));
+    assert!(min_css.len() < raw_css.len());
+
+    // 2. HTML minification preserves <style> and <script> content cleanly
+    let raw_html = "<!DOCTYPE html>\n<!-- dev comment -->\n<html>\n  <head>\n    <style>\n      /* c */\n      .a { color: red; }\n    </style>\n  </head>\n  <body>\n    <div id=\"app\">Hello</div>\n  </body>\n</html>";
+    let min_html = minify_html(raw_html);
+    assert!(!min_html.contains("dev comment"));
+    assert!(min_html.contains(".a{color:red}"));
+    assert!(min_html.len() < raw_html.len());
+
+    // 3. JS minifier DCE prunes unused runtime helpers, keeps used ones, mangles internals,
+    //    preserves strings/regexes/state.* and exact 1:1 source map line alignment
+    let simple_src = "<script>\nlet count = 0;\nconst pat = /hello\\s+world/gi;\nfunction inc() { count = count + 1; }\n</script>\n<div class=\"box\">\n  <p>Count: {count}</p>\n  <button on:click={inc}>Add</button>\n</div>\n";
+    let comp = parse_component(simple_src).unwrap();
+    let mut cg = JsCodegen::new(&comp, "min-test");
+    let unmin = cg.generate();
+    let fake_maps: Vec<Option<(usize, usize)>> = unmin
+        .js
+        .lines()
+        .enumerate()
+        .map(|(i, _)| Some((0, i + 1)))
+        .collect();
+    let (min_js, min_maps) = minify_js_with_mappings(&unmin.js, &fake_maps);
+
+    // Exact 1:1 mapping alignment
+    assert_eq!(min_js.lines().count(), min_maps.len());
+    // Substantial compression ratio
+    assert!(
+        min_js.len() * 100 < unmin.js.len() * 75,
+        "expected >=25% JS reduction: unmin={}, min={}",
+        unmin.js.len(),
+        min_js.len()
+    );
+    // Unused helpers pruned via DCE
+    assert!(!min_js.contains("function __safeUrl("));
+    assert!(!min_js.contains("function __sanitizeHtml("));
+    assert!(!min_js.contains("function __zvelte_transition("));
+    // Compiler internals mangled (`el_0` -> `_a` etc.), user `state.count` & regex preserved
+    assert!(!min_js.contains("const el_0"));
+    assert!(min_js.contains("state.count"));
+    assert!(min_js.contains("/hello\\s+world/gi"));
+
+    // When `@html` and `href={url}` ARE used, DCE preserves `__sanitizeHtml` and `__safeUrl`
+    let used_src = "<script>\nlet h = \"<b>ok</b>\";\nlet u = \"https://zvelte.dev\";\n</script>\n<div>{@html h}<a href={u}>link</a></div>\n";
+    let used_comp = parse_component(used_src).unwrap();
+    let mut used_cg = JsCodegen::new(&used_comp, "min-used");
+    let used_unmin = used_cg.generate();
+    let used_min = minify_js(&used_unmin.js);
+    assert!(used_min.contains("function __safeUrl("));
+    assert!(used_min.contains("function __sanitizeHtml("));
+    assert!(!used_min.contains("function __zvelte_transition("));
+
+    // Directive comments (`//# sourceMappingURL=...`) are preserved intact
+    let with_map = "const x = 1; // drop me\n//# sourceMappingURL=app.js.map\n";
+    let min_with_map = minify_js(with_map);
+    assert!(!min_with_map.contains("drop me"));
+    assert!(min_with_map.contains("//# sourceMappingURL=app.js.map"));
 }

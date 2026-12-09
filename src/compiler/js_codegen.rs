@@ -6,7 +6,7 @@ use crate::compiler::components::{
     compute_scope_attr, scope_component_css, ResolvedComponentGraph, SourceMapBuilder,
 };
 use crate::compiler::unocss::UnifiedCssOutput;
-use crate::config::types::UnoCssConfig;
+use crate::config::types::{RoutingConfig, UnoCssConfig};
 use crate::fast_hash::{fast_map, fast_set, fast_set_cap, FastMap, FastSet, StackVar};
 use crate::source::ast::*;
 
@@ -79,7 +79,7 @@ macro_rules! emit_str {
 fn is_js_ident_start_at(s: &str, bytes: &[u8], i: usize) -> Option<usize> {
     let b = bytes[i];
     if b < 0x80 {
-        if b.is_ascii_alphabetic() || b == b'_' {
+        if b.is_ascii_alphabetic() || b == b'_' || b == b'$' {
             Some(1)
         } else {
             None
@@ -98,7 +98,7 @@ fn is_js_ident_start_at(s: &str, bytes: &[u8], i: usize) -> Option<usize> {
 fn is_js_ident_cont_at(s: &str, bytes: &[u8], i: usize) -> Option<usize> {
     let b = bytes[i];
     if b < 0x80 {
-        if b.is_ascii_alphanumeric() || b == b'_' {
+        if b.is_ascii_alphanumeric() || b == b'_' || b == b'$' {
             Some(1)
         } else {
             None
@@ -166,6 +166,9 @@ pub struct JsCodegen<'a> {
     extra_rpc_python: Vec<&'a str>,
     extra_rpc_rust: Vec<&'a str>,
     extra_wasm_bridge: &'a str,
+    router_enabled: bool,
+    router_mode: &'a str,
+    router_base: &'a str,
     src_idx: usize,
     line_mappings: Vec<Option<(usize, usize)>>,
 
@@ -208,6 +211,9 @@ impl<'a> JsCodegen<'a> {
             extra_rpc_python: Vec::new(),
             extra_rpc_rust: Vec::new(),
             extra_wasm_bridge: "",
+            router_enabled: false,
+            router_mode: "history",
+            router_base: "",
             src_idx: 0,
             line_mappings: Vec::new(),
             state_only_names,
@@ -216,6 +222,74 @@ impl<'a> JsCodegen<'a> {
             rpc_funcs: fast_set(),
             client_funcs: fast_map(),
         }
+    }
+
+    fn nodes_use_routing(nodes: &[Node]) -> bool {
+        for n in nodes {
+            if n.node_type == NodeType::Element
+                && matches!(n.tag.as_str(), "Router" | "Route" | "Link")
+            {
+                return true;
+            }
+            if n.content.contains("$route")
+                || n.content.contains("$params")
+                || n.content.contains("navigate(")
+            {
+                return true;
+            }
+            for a in &n.attributes {
+                if a.value.contains("$route")
+                    || a.value.contains("$params")
+                    || a.value.contains("navigate(")
+                {
+                    return true;
+                }
+            }
+            for e in &n.events {
+                if e.expression.contains("navigate(")
+                    || e.expression.contains("$route")
+                    || e.expression.contains("$params")
+                {
+                    return true;
+                }
+            }
+            if Self::nodes_use_routing(&n.children)
+                || Self::nodes_use_routing(&n.consequent)
+                || Self::nodes_use_routing(&n.alternate)
+            {
+                return true;
+            }
+        }
+        false
+    }
+
+    pub fn component_uses_routing(comp: &Component) -> bool {
+        if Self::nodes_use_routing(&comp.root_nodes) {
+            return true;
+        }
+        for s in &comp.scripts {
+            if s.lang == ScriptLang::Js
+                && (s.code.contains("navigate(")
+                    || s.code.contains("$route")
+                    || s.code.contains("$params"))
+            {
+                return true;
+            }
+        }
+        for d in &comp.derived {
+            if d.expression.contains("$route") || d.expression.contains("$params") {
+                return true;
+            }
+        }
+        for eff in &comp.effects {
+            if eff.code.contains("$route")
+                || eff.code.contains("$params")
+                || eff.code.contains("navigate(")
+            {
+                return true;
+            }
+        }
+        false
     }
 
     fn prepare_script_lookups(&mut self) {
@@ -229,6 +303,14 @@ impl<'a> JsCodegen<'a> {
                     stream_name.push_str(n);
                     stream_name.push_str("_stream");
                     self.rpc_funcs.insert(Cow::Owned(stream_name));
+                    let mut ws_name = String::with_capacity(n.len() + 3);
+                    ws_name.push_str(n);
+                    ws_name.push_str("_ws");
+                    self.rpc_funcs.insert(Cow::Owned(ws_name));
+                    let mut wss_name = String::with_capacity(n.len() + 10);
+                    wss_name.push_str(n);
+                    wss_name.push_str("_ws_stream");
+                    self.rpc_funcs.insert(Cow::Owned(wss_name));
                     self.rpc_funcs.insert(Cow::Borrowed(n));
                 }
             } else if script.lang == ScriptLang::Rust && script.context == ScriptContext::Native {
@@ -247,6 +329,14 @@ impl<'a> JsCodegen<'a> {
                 stream_name.push_str(n);
                 stream_name.push_str("_stream");
                 self.rpc_funcs.insert(Cow::Owned(stream_name));
+                let mut ws_name = String::with_capacity(n.len() + 3);
+                ws_name.push_str(n);
+                ws_name.push_str("_ws");
+                self.rpc_funcs.insert(Cow::Owned(ws_name));
+                let mut wss_name = String::with_capacity(n.len() + 10);
+                wss_name.push_str(n);
+                wss_name.push_str("_ws_stream");
+                self.rpc_funcs.insert(Cow::Owned(wss_name));
                 self.rpc_funcs.insert(Cow::Borrowed(n));
             }
         }
@@ -955,46 +1045,10 @@ impl<'a> JsCodegen<'a> {
 
     pub fn minify_output(out: CodegenOutput) -> CodegenOutput {
         CodegenOutput {
-            html: Self::minify_html_and_css(&out.html),
-            js: Self::minify_js(&out.js),
+            html: crate::compiler::minify::minify_html(&out.html),
+            js: crate::compiler::minify::minify_js(&out.js),
             source_map: out.source_map,
         }
-    }
-
-    fn minify_html_and_css(html: &str) -> String {
-        let mut out = String::with_capacity(html.len());
-        let mut first = true;
-        for l in html.lines() {
-            let t = l.trim();
-            if t.is_empty() {
-                continue;
-            }
-            if !first {
-                out.push('\n');
-            }
-            first = false;
-            out.push_str(t);
-        }
-        out
-    }
-
-    fn minify_js(js: &str) -> String {
-        let mut out = String::with_capacity(js.len());
-        let mut first = true;
-        for raw_line in js.lines() {
-            let trimmed = raw_line.trim();
-            if trimmed.is_empty()
-                || (trimmed.starts_with("//") && !trimmed.starts_with("//# sourceMappingURL="))
-            {
-                continue;
-            }
-            if !first {
-                out.push('\n');
-            }
-            first = false;
-            out.push_str(trimmed);
-        }
-        out
     }
 
     fn extract_python_function_names_ref(code: &str) -> Vec<&str> {
@@ -1059,13 +1113,31 @@ impl<'a> JsCodegen<'a> {
         custom_styles: &str,
         tailwind_utilities: Option<&str>,
     ) -> String {
+        self.generate_html_with_ssr(
+            tailwind_base,
+            custom_styles,
+            tailwind_utilities,
+            None,
+            "app.js",
+        )
+    }
+
+    pub fn generate_html_with_ssr(
+        &self,
+        tailwind_base: Option<&str>,
+        custom_styles: &str,
+        tailwind_utilities: Option<&str>,
+        ssr_html: Option<&str>,
+        script_src: &str,
+    ) -> String {
         let base_t = tailwind_base.map(|b| b.trim()).unwrap_or("");
         let custom_t = custom_styles.trim();
         let utils_t = tailwind_utilities.map(|u| u.trim()).unwrap_or("");
         let css_len = base_t.len() + custom_t.len() + utils_t.len() + 8;
+        let ssr_len = ssr_html.map(|s| s.len() + 32).unwrap_or(0);
 
         let title = Self::escape_html(self.project_name);
-        let mut html = String::with_capacity(280 + title.len() + css_len);
+        let mut html = String::with_capacity(280 + title.len() + css_len + ssr_len);
         html.push_str(
             "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n  <meta charset=\"UTF-8\">\n  <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">\n  <title>",
         );
@@ -1097,9 +1169,17 @@ impl<'a> JsCodegen<'a> {
             html.push_str("\n  </style>\n");
         }
 
-        html.push_str(
-            "</head>\n<body>\n  <div id=\"app\"></div>\n  <script src=\"app.js\"></script>\n</body>\n</html>\n",
-        );
+        html.push_str("</head>\n<body>\n");
+        if let Some(ssr) = ssr_html {
+            html.push_str("  <div id=\"app\" data-zvelte-ssr=\"true\">");
+            html.push_str(ssr);
+            html.push_str("</div>\n");
+        } else {
+            html.push_str("  <div id=\"app\"></div>\n");
+        }
+        html.push_str("  <script src=\"");
+        html.push_str(script_src);
+        html.push_str("\"></script>\n</body>\n</html>\n");
         html
     }
 
@@ -1326,6 +1406,121 @@ impl<'a> JsCodegen<'a> {
 "##
         );
 
+        // Emit Zvelte v0.3.0 Client-Side Router Runtime when routing tags/APIs are used
+        if self.router_enabled || Self::component_uses_routing(comp) {
+            let rmode = Self::escape_js_string(self.router_mode);
+            let rbase = Self::escape_js_string(self.router_base);
+            emit_js!(
+                self,
+                &mut sb,
+                None,
+                r##"  // Zvelte v0.3.0 Client-Side Router (History / Hash + Dynamic [slug] Params)
+  const __router_mode = "{}";
+  const __router_base = "{}";
+  function __parseQuery(qs) {{
+    const out = {{}};
+    if (!qs) return out;
+    const raw = qs.charAt(0) === "?" ? qs.slice(1) : qs;
+    if (!raw) return out;
+    for (const pair of raw.split("&")) {{
+      if (!pair) continue;
+      const eq = pair.indexOf("=");
+      const k = decodeURIComponent(eq >= 0 ? pair.slice(0, eq) : pair);
+      const v = eq >= 0 ? decodeURIComponent(pair.slice(eq + 1)) : "";
+      out[k] = v;
+    }}
+    return out;
+  }}
+  function __readLocation() {{
+    if (typeof window === "undefined" || !window.location) {{
+      return {{ path: "/", params: {{}}, query: {{}}, hash: "" }};
+    }}
+    let rawPath = window.location.pathname || "/";
+    let search = window.location.search || "";
+    let hash = window.location.hash || "";
+    if (__router_mode === "hash") {{
+      const h = hash.replace(/^#/, "") || "/";
+      const qi = h.indexOf("?");
+      rawPath = qi >= 0 ? h.slice(0, qi) : h;
+      search = qi >= 0 ? h.slice(qi) : "";
+    }}
+    if (__router_base && rawPath.startsWith(__router_base)) {{
+      rawPath = rawPath.slice(__router_base.length) || "/";
+    }}
+    if (!rawPath.startsWith("/")) rawPath = "/" + rawPath;
+    if (rawPath.length > 1 && rawPath.endsWith("/")) rawPath = rawPath.slice(0, -1);
+    return {{ path: rawPath, params: {{}}, query: __parseQuery(search), hash: hash }};
+  }}
+  let $route = __readLocation();
+  let $params = $route.params;
+  function __matchRoute(pattern, pathname) {{
+    if (!pattern) return null;
+    if (pattern === "*") return {{}};
+    const p = pattern.length > 1 && pattern.endsWith("/") ? pattern.slice(0, -1) : pattern;
+    const cur = pathname.length > 1 && pathname.endsWith("/") ? pathname.slice(0, -1) : pathname;
+    if (p === cur) return {{}};
+    const pSegs = p.split("/").filter(Boolean);
+    const cSegs = cur.split("/").filter(Boolean);
+    const params = {{}};
+    for (let i = 0; i < pSegs.length; i++) {{
+      const seg = pSegs[i];
+      if (seg.startsWith("[...") && seg.endsWith("]")) {{
+        params[seg.slice(4, -1)] = decodeURIComponent(cSegs.slice(i).join("/"));
+        return params;
+      }}
+      if (seg === "*") return params;
+      if (i >= cSegs.length) return null;
+      if (seg.startsWith("[") && seg.endsWith("]")) {{
+        params[seg.slice(1, -1)] = decodeURIComponent(cSegs[i]);
+      }} else if (seg.startsWith(":")) {{
+        params[seg.slice(1)] = decodeURIComponent(cSegs[i]);
+      }} else if (seg !== cSegs[i]) {{
+        return null;
+      }}
+    }}
+    if (pSegs.length !== cSegs.length) return null;
+    return params;
+  }}
+  function navigate(to, opts) {{
+    opts = opts || {{}};
+    const target = String(to || "/");
+    if (typeof window !== "undefined" && window.history) {{
+      if (__router_mode === "hash") {{
+        const nextHash = "#" + (target.startsWith("/") ? target : "/" + target);
+        if (opts.replace && typeof window.location.replace === "function") window.location.replace(nextHash);
+        else window.location.hash = nextHash;
+      }} else {{
+        const fullUrl = (__router_base || "") + (target.startsWith("/") ? target : "/" + target);
+        if (opts.replace) window.history.replaceState({{}}, "", fullUrl);
+        else window.history.pushState({{}}, "", fullUrl);
+      }}
+      $route = __readLocation();
+    }} else {{
+      const qi = target.indexOf("?");
+      const p = qi >= 0 ? target.slice(0, qi) : target;
+      const q = qi >= 0 ? target.slice(qi) : "";
+      $route = {{ path: p || "/", params: {{}}, query: __parseQuery(q), hash: "" }};
+    }}
+    $params = $route.params;
+    if (typeof update === "function") update();
+  }}
+  window.navigate = navigate;
+  if (typeof window !== "undefined" && typeof window.addEventListener === "function") {{
+    const __onRouteEvt = function() {{
+      $route = __readLocation();
+      $params = $route.params;
+      if (typeof update === "function") update();
+    }};
+    window.addEventListener("popstate", __onRouteEvt);
+    if (__router_mode === "hash") window.addEventListener("hashchange", __onRouteEvt);
+  }}
+
+"##,
+                rmode,
+                rbase
+            );
+        }
+
         // Inject compiled WebAssembly runtime bridge if `<script context="wasm">` is present
         if !self.extra_wasm_bridge.trim().is_empty() {
             let bridge = self.extra_wasm_bridge;
@@ -1433,6 +1628,87 @@ impl<'a> JsCodegen<'a> {
   }
   window.__zvelte_rpc_stream = __zvelte_rpc_stream;
 
+  // Zvelte v0.3.0 Bidirectional WebSocket RPC Bridge (ws:// /api/ws)
+  let __zvelte_ws = null;
+  let __zvelte_ws_ready = null;
+  let __zvelte_ws_seq = 0;
+  const __zvelte_ws_pending = {};
+  function __zvelte_ws_connect() {
+    if (__zvelte_ws && __zvelte_ws.readyState === 1) return Promise.resolve(__zvelte_ws);
+    if (__zvelte_ws_ready) return __zvelte_ws_ready;
+    if (typeof WebSocket === "undefined" || typeof window === "undefined" || !window.location) {
+      return Promise.reject(new Error("WebSocket unavailable"));
+    }
+    const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
+    const wsUrl = proto + "//" + window.location.host + "/api/ws";
+    __zvelte_ws_ready = new Promise(function(resolve, reject) {
+      const ws = new WebSocket(wsUrl);
+      __zvelte_ws = ws;
+      ws.onopen = function() { __zvelte_ws_ready = null; resolve(ws); };
+      ws.onerror = function(e) { __zvelte_ws_ready = null; reject(e); };
+      ws.onclose = function() {
+        __zvelte_ws = null;
+        __zvelte_ws_ready = null;
+        for (const k of Object.keys(__zvelte_ws_pending)) {
+          __zvelte_ws_pending[k].reject(new Error("WebSocket closed"));
+          delete __zvelte_ws_pending[k];
+        }
+      };
+      ws.onmessage = function(evt) {
+        let msg;
+        try { msg = JSON.parse(evt.data); } catch (_) { return; }
+        const entry = msg && msg.id != null ? __zvelte_ws_pending[msg.id] : null;
+        if (!entry) return;
+        if (msg.error) {
+          delete __zvelte_ws_pending[msg.id];
+          entry.reject(new Error(msg.error));
+          return;
+        }
+        if (entry.stream) {
+          if (Object.prototype.hasOwnProperty.call(msg, "chunk")) {
+            const c = msg.chunk != null ? String(msg.chunk) : "";
+            entry.acc += c;
+            if (typeof entry.onChunk === "function") { entry.onChunk(msg.chunk, entry.acc); update(); }
+          }
+          if (msg.done) {
+            delete __zvelte_ws_pending[msg.id];
+            entry.resolve(entry.acc);
+          }
+        } else {
+          delete __zvelte_ws_pending[msg.id];
+          entry.resolve(msg.result);
+        }
+      };
+    });
+    return __zvelte_ws_ready;
+  }
+  async function __zvelte_ws_rpc(method, params) {
+    try {
+      const ws = await __zvelte_ws_connect();
+      const id = ++__zvelte_ws_seq;
+      return await new Promise(function(resolve, reject) {
+        __zvelte_ws_pending[id] = { resolve: resolve, reject: reject, stream: false };
+        ws.send(JSON.stringify({ id: id, method: method, params: params || [] }));
+      });
+    } catch (_) {
+      return await __zvelte_rpc(method, params);
+    }
+  }
+  async function __zvelte_ws_stream(method, params, onChunk) {
+    try {
+      const ws = await __zvelte_ws_connect();
+      const id = ++__zvelte_ws_seq;
+      return await new Promise(function(resolve, reject) {
+        __zvelte_ws_pending[id] = { resolve: resolve, reject: reject, stream: true, acc: "", onChunk: onChunk };
+        ws.send(JSON.stringify({ id: id, method: method, params: params || [], stream: true }));
+      });
+    } catch (_) {
+      return await __zvelte_rpc_stream(method, params, onChunk);
+    }
+  }
+  window.__zvelte_ws_rpc = __zvelte_ws_rpc;
+  window.__zvelte_ws_stream = __zvelte_ws_stream;
+
 "#
             );
 
@@ -1448,8 +1724,17 @@ impl<'a> JsCodegen<'a> {
     const cb = typeof args[args.length - 1] === "function" ? args.pop() : null;
     return await __zvelte_rpc_stream("{0}", args, cb);
   }}
+  async function {0}_ws(...args) {{
+    return await __zvelte_ws_rpc("{0}", args);
+  }}
+  async function {0}_ws_stream(...args) {{
+    const cb = typeof args[args.length - 1] === "function" ? args.pop() : null;
+    return await __zvelte_ws_stream("{0}", args, cb);
+  }}
   window.{0} = {0};
   window.{0}_stream = {0}_stream;
+  window.{0}_ws = {0}_ws;
+  window.{0}_ws_stream = {0}_ws_stream;
 
 "#,
                     fn_name
@@ -1503,6 +1788,10 @@ impl<'a> JsCodegen<'a> {
             r#"  document.addEventListener("DOMContentLoaded", function() {
     const root = document.getElementById("app");
     if (!root) return;
+    if (root.getAttribute("data-zvelte-ssr") === "true" || root.childNodes.length > 0) {
+      root.innerHTML = "";
+      root.removeAttribute("data-zvelte-ssr");
+    }
 
     function __setNodeText(node, val) {
       if (val && typeof val.then === "function") {
@@ -1597,6 +1886,15 @@ impl<'a> JsCodegen<'a> {
                     if let Some(&comp_id) = cmap.get(&node.tag) {
                         return self.emit_component_instance(sb, node, comp_id);
                     }
+                }
+                if node.tag == "Link" {
+                    return self.emit_link_element(sb, node);
+                }
+                if node.tag == "Route" {
+                    return self.emit_route_block(sb, node);
+                }
+                if node.tag == "Router" {
+                    return self.emit_router_switch(sb, node);
                 }
                 let el_var = self.next_var("el");
                 let node_map = Some((self.src_idx, node.line.saturating_sub(1)));
@@ -2227,6 +2525,262 @@ impl<'a> JsCodegen<'a> {
         }
     }
 
+    fn emit_link_element(&mut self, sb: &mut String, node: &'a Node) -> StackVar {
+        let el_var = self.next_var("el");
+        let node_map = Some((self.src_idx, node.line.saturating_sub(1)));
+        sb.push_str("    const ");
+        sb.push_str(el_var.as_str());
+        sb.push_str(" = document.createElement(\"a\");\n");
+        self.line_mappings.push(node_map);
+        if let Some(ref sa) = self.scope_attr {
+            sb.push_str("    ");
+            sb.push_str(el_var.as_str());
+            sb.push_str(".setAttribute(\"");
+            sb.push_str(sa);
+            sb.push_str("\", \"\");\n");
+            self.line_mappings.push(node_map);
+        }
+
+        let mut has_href = false;
+        for attr in &node.attributes {
+            let target_attr_name = if attr.name == "to" {
+                has_href = true;
+                "href"
+            } else {
+                if attr.name == "href" {
+                    has_href = true;
+                }
+                attr.name.as_str()
+            };
+            let expand_attr = self.expand_variant_groups
+                && (target_attr_name == "class"
+                    || crate::compiler::unocss::is_grouped_attributify_attr("a", target_attr_name));
+            let attr_name_esc = Self::escape_js_string(target_attr_name);
+            let is_url = Self::is_url_attr(target_attr_name);
+            let ab = attr.value.as_bytes();
+
+            if ab.len() >= 2 && ab[0] == b'{' && ab[ab.len() - 1] == b'}' {
+                let expr = &attr.value[1..attr.value.len() - 1];
+                let normalized_expr = if expand_attr {
+                    crate::compiler::unocss::expand_variant_groups_in_expr_cow(expr)
+                } else {
+                    Cow::Borrowed(expr)
+                };
+                let formatted = self.format_expr_cow(&normalized_expr, None);
+                if is_url {
+                    emit_js!(
+                        self,
+                        sb,
+                        Some(node.line),
+                        "    {0}.setAttribute(\"{1}\", __safeUrl({2}));\n    subscribe(() => {{ {0}.setAttribute(\"{1}\", __safeUrl({2})); }});\n",
+                        el_var,
+                        attr_name_esc,
+                        formatted
+                    );
+                } else {
+                    emit_js!(
+                        self,
+                        sb,
+                        Some(node.line),
+                        "    {0}.setAttribute(\"{1}\", {2});\n    subscribe(() => {{ {0}.setAttribute(\"{1}\", {2}); }});\n",
+                        el_var,
+                        attr_name_esc,
+                        formatted
+                    );
+                }
+            } else {
+                let raw_val: Cow<'_, str> = if expand_attr && !attr.value.is_empty() {
+                    crate::compiler::unocss::expand_variant_groups_cow(&attr.value)
+                } else {
+                    Cow::Borrowed(attr.value.as_str())
+                };
+                let val = if is_url {
+                    Self::sanitize_url_literal(&raw_val)
+                } else {
+                    raw_val
+                };
+                let val_esc = Self::escape_js_string(&val);
+                sb.push_str("    ");
+                sb.push_str(el_var.as_str());
+                sb.push_str(".setAttribute(\"");
+                sb.push_str(&attr_name_esc);
+                sb.push_str("\", \"");
+                sb.push_str(&val_esc);
+                sb.push_str("\");\n");
+                self.line_mappings.push(node_map);
+            }
+        }
+        if !has_href {
+            sb.push_str("    ");
+            sb.push_str(el_var.as_str());
+            sb.push_str(".setAttribute(\"href\", \"/\");\n");
+            self.line_mappings.push(node_map);
+        }
+
+        emit_js!(
+            self,
+            sb,
+            Some(node.line),
+            "    {0}.addEventListener(\"click\", function(event) {{ if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return; event.preventDefault(); navigate({0}.getAttribute(\"href\") || \"/\"); }});\n",
+            el_var
+        );
+
+        for child in &node.children {
+            let child_var = self.emit_node(sb, child);
+            sb.push_str("    ");
+            sb.push_str(el_var.as_str());
+            sb.push_str(".appendChild(");
+            sb.push_str(child_var.as_str());
+            sb.push_str(");\n");
+            self.line_mappings.push(Some((self.src_idx, child.line.saturating_sub(1))));
+        }
+
+        el_var
+    }
+
+    fn emit_route_block(&mut self, sb: &mut String, node: &'a Node) -> StackVar {
+        let route_cont = self.next_var("route_cont");
+        let scope_var = self.next_var("__scope");
+        let render_fn = self.next_var("__render_route");
+        let prev_scope = self.next_var("__prev_scope");
+        let last_key = self.next_var("__rkey");
+
+        let pattern = node
+            .attributes
+            .iter()
+            .find(|a| a.name == "path")
+            .map(|a| a.value.as_str())
+            .unwrap_or("/");
+        let pat_esc = Self::escape_js_string(pattern);
+
+        emit_js!(
+            self,
+            sb,
+            Some(node.line),
+            "    const {0} = document.createElement(\"span\");\n    {0}.style.display = \"contents\";\n    const {1} = __curr_scope + \"/route_\" + (++__scope_seq);\n    let {4} = \"__init__\";\n    function {2}() {{\n      const __m = __matchRoute(\"{5}\", $route.path);\n      const __k = __m ? $route.path + \"|\" + JSON.stringify(__m) : null;\n      if (__k === {4}) return;\n      {4} = __k;\n      __clear_scope({1});\n      const {3} = __curr_scope;\n      __curr_scope = {1};\n      try {{\n        {0}.innerHTML = \"\";\n        if (__m) {{\n          $route.params = __m;\n          $params = __m;\n",
+            route_cont,
+            scope_var,
+            render_fn,
+            prev_scope,
+            last_key,
+            pat_esc
+        );
+
+        for child in &node.children {
+            let child_var = self.emit_node(sb, child);
+            emit_js!(
+                self,
+                sb,
+                Some(child.line),
+                "          {}.appendChild({});\n",
+                route_cont,
+                child_var
+            );
+        }
+
+        emit_js!(
+            self,
+            sb,
+            Some(node.line),
+            "        }}\n      }} finally {{ __curr_scope = {0}; }}\n    }}\n    {1}();\n    subscribe({1});\n",
+            prev_scope,
+            render_fn
+        );
+
+        route_cont
+    }
+
+    fn emit_router_switch(&mut self, sb: &mut String, node: &'a Node) -> StackVar {
+        let router_cont = self.next_var("router_cont");
+        let scope_var = self.next_var("__scope");
+        let render_fn = self.next_var("__render_router");
+        let prev_scope = self.next_var("__prev_scope");
+        let last_key = self.next_var("__rtkey");
+
+        let route_children: Vec<&'a Node> = node
+            .children
+            .iter()
+            .filter(|c| c.node_type == NodeType::Element && c.tag == "Route")
+            .collect();
+
+        emit_js!(
+            self,
+            sb,
+            Some(node.line),
+            "    const {0} = document.createElement(\"span\");\n    {0}.style.display = \"contents\";\n    const {1} = __curr_scope + \"/router_\" + (++__scope_seq);\n    let {3} = \"__init__\";\n    function {2}() {{\n      let __matched_idx = -1;\n      let __matched_params = null;\n",
+            router_cont,
+            scope_var,
+            render_fn,
+            last_key
+        );
+
+        for (idx, rnode) in route_children.iter().enumerate() {
+            let pattern = rnode
+                .attributes
+                .iter()
+                .find(|a| a.name == "path")
+                .map(|a| a.value.as_str())
+                .unwrap_or("/");
+            let pat_esc = Self::escape_js_string(pattern);
+            emit_js!(
+                self,
+                sb,
+                Some(rnode.line),
+                "      if (__matched_idx < 0) {{ const __pm = __matchRoute(\"{0}\", $route.path); if (__pm) {{ __matched_idx = {1}; __matched_params = __pm; }} }}\n",
+                pat_esc,
+                idx
+            );
+        }
+
+        emit_js!(
+            self,
+            sb,
+            Some(node.line),
+            "      const __k = __matched_idx >= 0 ? __matched_idx + \"|\" + $route.path + \"|\" + JSON.stringify(__matched_params) : \"none\";\n      if (__k === {3}) return;\n      {3} = __k;\n      __clear_scope({1});\n      const {2} = __curr_scope;\n      __curr_scope = {1};\n      try {{\n        {0}.innerHTML = \"\";\n        $route.params = __matched_params || {{}};\n        $params = $route.params;\n",
+            router_cont,
+            scope_var,
+            prev_scope,
+            last_key
+        );
+
+        for (idx, rnode) in route_children.iter().enumerate() {
+            let kw = if idx == 0 { "if" } else { "} else if" };
+            emit_js!(
+                self,
+                sb,
+                Some(rnode.line),
+                "        {0} (__matched_idx === {1}) {{\n",
+                kw,
+                idx
+            );
+            for child in &rnode.children {
+                let child_var = self.emit_node(sb, child);
+                emit_js!(
+                    self,
+                    sb,
+                    Some(child.line),
+                    "          {}.appendChild({});\n",
+                    router_cont,
+                    child_var
+                );
+            }
+        }
+        if !route_children.is_empty() {
+            emit_str!(self, sb, Some(node.line), "        }\n");
+        }
+
+        emit_js!(
+            self,
+            sb,
+            Some(node.line),
+            "      }} finally {{ __curr_scope = {0}; }}\n    }}\n    {1}();\n    subscribe({1});\n",
+            prev_scope,
+            render_fn
+        );
+
+        router_cont
+    }
+
     fn emit_component_instance(
         &mut self,
         sb: &mut String,
@@ -2640,6 +3194,31 @@ impl<'a> JsCodegen<'a> {
         emit_source_map: bool,
         wasm_bridge_js: &str,
     ) -> CodegenOutput {
+        Self::generate_graph_bundle_full(
+            project_name,
+            graph,
+            styles,
+            unocss_cfg,
+            &RoutingConfig::default(),
+            minify,
+            emit_source_map,
+            wasm_bridge_js,
+            None,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn generate_graph_bundle_full(
+        project_name: &str,
+        graph: &ResolvedComponentGraph,
+        styles: &UnifiedCssOutput,
+        unocss_cfg: &UnoCssConfig,
+        routing_cfg: &RoutingConfig,
+        minify: bool,
+        emit_source_map: bool,
+        wasm_bridge_js: &str,
+        ssr_html: Option<&str>,
+    ) -> CodegenOutput {
         let expand_groups =
             unocss_cfg.enabled && unocss_cfg.mode != "off" && unocss_cfg.variant_group;
         let root_loaded = &graph.components[0];
@@ -2647,7 +3226,12 @@ impl<'a> JsCodegen<'a> {
         // Borrow all Python/Rust server scripts across the graph (zero String clones!)
         let mut all_py: Vec<&str> = Vec::new();
         let mut all_rs: Vec<&str> = Vec::new();
+        let mut graph_uses_routing =
+            !routing_cfg.prerender.is_empty() || routing_cfg.mode == "hash" || !routing_cfg.base.is_empty();
         for comp_entry in &graph.components {
+            if !graph_uses_routing && Self::component_uses_routing(&comp_entry.component) {
+                graph_uses_routing = true;
+            }
             for s in &comp_entry.component.scripts {
                 if s.lang == ScriptLang::Python && s.context == ScriptContext::Server {
                     all_py.push(s.code.as_str());
@@ -2665,14 +3249,19 @@ impl<'a> JsCodegen<'a> {
         root_gen.extra_rpc_python = all_py.clone();
         root_gen.extra_rpc_rust = all_rs.clone();
         root_gen.extra_wasm_bridge = wasm_bridge_js;
+        root_gen.router_enabled = routing_cfg.enabled && graph_uses_routing;
+        root_gen.router_mode = routing_cfg.mode.as_str();
+        root_gen.router_base = routing_cfg.base.as_str();
         if !root_loaded.component.styles.trim().is_empty() {
             root_gen.scope_attr = Some(Cow::Borrowed(root_loaded.scope_attr.as_str()));
         }
 
-        let html = root_gen.generate_html_with_css(
+        let html = root_gen.generate_html_with_ssr(
             Some(&styles.base_css),
             &styles.processed_custom_style,
             Some(&styles.utilities_css),
+            ssr_html,
+            "app.js",
         );
 
         let mut full_js = root_gen.generate_js();
@@ -2712,24 +3301,9 @@ impl<'a> JsCodegen<'a> {
         }
 
         let (final_html, final_js, final_mappings) = if minify {
-            let min_html = Self::minify_html_and_css(&html);
-            let mut min_js = String::with_capacity(full_js.len());
-            let mut m_maps = Vec::with_capacity(full_mappings.len());
-            let mut first = true;
-            for (idx, raw_line) in full_js.lines().enumerate() {
-                let trimmed = raw_line.trim();
-                if trimmed.is_empty()
-                    || (trimmed.starts_with("//") && !trimmed.starts_with("//# sourceMappingURL="))
-                {
-                    continue;
-                }
-                if !first {
-                    min_js.push('\n');
-                }
-                first = false;
-                min_js.push_str(trimmed);
-                m_maps.push(full_mappings.get(idx).copied().flatten());
-            }
+            let min_html = crate::compiler::minify::minify_html(&html);
+            let (min_js, m_maps) =
+                crate::compiler::minify::minify_js_with_mappings(&full_js, &full_mappings);
             (min_html, min_js, m_maps)
         } else {
             (html, full_js, full_mappings)

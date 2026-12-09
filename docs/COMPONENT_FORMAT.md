@@ -51,8 +51,14 @@ Top-level literal assignments in `<script lang="python">` (e.g., `name = "Babar"
 
 Runtime server expressions (e.g., `GEMINI_KEY = os.getenv("GEMINI_API_KEY", "")` or `db = connect(...)`) are intentionally **skipped** from client state extraction so server secrets and Python APIs never leak into browser `app.js`.
 
-### Python RPC & SSE Streaming (`POST /api/rpc` & `POST /api/rpc/stream`)
-Top-level `def fn(...)` / `async def fn(...)` declarations in `<script lang="python">` automatically expose matching `async function fn(...args)` proxies plus `<fn>_stream(...args, onChunk)` SSE streaming helpers in browser JavaScript. Python `async def` coroutines run via `asyncio.run(...)`, sync/async Python generators (`yield`) stream chunk-by-chunk over Server-Sent Events (`text/event-stream`), and `.then(...)` chains remain supported.
+### Python RPC, SSE Streaming & Bidirectional WebSocket RPC (`v0.3.0+`)
+Top-level `def fn(...)` / `async def fn(...)` declarations in `<script lang="python">` automatically expose four browser helpers:
+- `await fn(...args)` — HTTP JSON-RPC (`POST /api/rpc`)
+- `await fn_stream(...args, onChunk)` — Server-Sent Events generator streaming (`POST /api/rpc/stream`)
+- `await fn_ws(...args)` — Multiplexed RFC 6455 WebSocket RPC (`ws://.../api/ws`, auto-falls back to HTTP)
+- `await fn_ws_stream(...args, onChunk)` — Live Python generator push streaming over WebSocket (auto-falls back to SSE)
+
+Python `async def` coroutines run via `asyncio.run(...)`, sync/async Python generators (`yield`) stream chunk-by-chunk, and `.then(...)` chains remain supported.
 
 ---
 
@@ -168,6 +174,30 @@ Supported events include `click`, `input`, `change`, `submit`, `keydown`, `keyup
 <p in:fly={{ y: 12 }} out:scale>Animated element</p>
 ```
 Built-in transitions include `fade`, `fly`, `scale`, and `slide` (using Web Animations `el.animate(...)` with automatic CSS fallback). Actions support `{ update(next), destroy() }` lifecycles.
+
+### Client-Side Routing (`<Router>`, `<Route>`, `<Link>`, `navigate()`, `$route`, `$params`) (`v0.3.0+`)
+Zero-overhead client routing is automatically emitted whenever `<Router>`, `<Route>`, `<Link>`, `navigate(...)`, `$route`, or `$params` is referenced (or `[routing]` is configured):
+```html
+<nav>
+  <Link to="/">Home</Link>
+  <Link to="/posts/rust-core">Rust Core</Link>
+  <button on:click={() => navigate("/about")}>About</button>
+</nav>
+
+<Router>
+  <Route path="/"><h1>Home</h1></Route>
+  <Route path="/about"><h1>About</h1></Route>
+  <Route path="/posts/[slug]">
+    <h1>Article: {$params.slug}</h1>
+    <p>Current path: {$route.path}</p>
+  </Route>
+  <Route path="/docs/[...rest]"><p>Docs: {$params.rest}</p></Route>
+  <Route path="*"><h1>404 Not Found</h1></Route>
+</Router>
+```
+- Supports static segments, dynamic `[slug]` / `:slug` params (URL percent-decoded), `[...rest]` catch-all segments, and `*` fallback routes.
+- `<Router>` renders exclusively the first matching `<Route>` and caches matched route keys so unrelated reactive state updates never thrash route DOM or input focus.
+- Works identically during build-time SSR / multi-page SSG pre-rendering (`[build] ssr = true` & `[routing] prerender = [...]`).
 
 ---
 

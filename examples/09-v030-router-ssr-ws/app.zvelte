@@ -1,0 +1,168 @@
+<script lang="python" context="server">
+POSTS = {
+    "rust-core": {
+        "title": "Zero-Dep Rust Compiler Core",
+        "summary": "Fast single-pass AST, SSR/SSG pre-rendering, and token-level JS/CSS minification.",
+        "read_min": 4
+    },
+    "websockets": {
+        "title": "RFC 6455 Bidirectional WebSocket RPC",
+        "summary": "Multiplexed JSON-RPC and live Python generator streaming over /api/ws with zero external crates.",
+        "read_min": 5
+    },
+    "ssr-ssg": {
+        "title": "Static Pre-Rendering & Client Hydration",
+        "summary": "Multi-page SEO-ready HTML emitted per route with scoped [data-zv-*] styles.",
+        "read_min": 3
+    }
+}
+
+def get_post_meta(slug):
+    item = POSTS.get(slug)
+    if not item:
+        return f"Dynamic route '{slug}' served live via SPA fallback + WebSocket RPC!"
+    return f"{item['title']} ({item['read_min']} min read) — {item['summary']}"
+
+def stream_ws_updates(topic):
+    frames = [
+        f"[ws] Subscribed to '{topic}'... ",
+        "frame #1 (Rust compiler ready) -> ",
+        "frame #2 (SSR/SSG hydrated) -> ",
+        "frame #3 (RFC 6455 stream complete!)"
+    ]
+    for chunk in frames:
+        yield chunk
+</script>
+
+<script>
+import PostBadge from './components/PostBadge.zvelte';
+
+let appTitle = "Zvelte v0.3.0 Full-Stack Router + SSR + WebSocket";
+let wsReply = "Click 'Fetch via WebSocket' to call Python over ws://.../api/ws";
+let wsFeed = "";
+let streaming = false;
+let visits = 1;
+
+async function fetchMeta(slug) {
+  wsReply = "Querying Python over WebSocket...";
+  wsReply = await get_post_meta_ws(slug || "rust-core");
+  visits += 1;
+}
+
+async function startWsStream() {
+  streaming = true;
+  wsFeed = "";
+  await stream_ws_updates_ws_stream($params.slug || "zvelte-v030", (chunk, full) => {
+    wsFeed = full;
+  });
+  streaming = false;
+}
+</script>
+
+<div class="min-h-screen bg-slate-950 text-slate-100 p-6 font-sans">
+  <header class="nav-shell max-w-4xl mx-auto mb-8 p-4 rounded-2xl border border-slate-800 bg-slate-900/80 flex flex-wrap items-center justify-between gap-4">
+    <div>
+      <h1 class="text-xl font-bold text-indigo-300">{appTitle}</h1>
+      <p class="text-xs text-slate-400">Active route: <code class="text-emerald-300">{$route.path}</code></p>
+    </div>
+
+    <nav class="flex flex-wrap items-center gap-2 text-sm">
+      <Link to="/" class="nav-link px-3 py-1.5 rounded-lg bg-slate-800 hover:(bg-indigo-600 text-white)">Home</Link>
+      <Link to="/about" class="nav-link px-3 py-1.5 rounded-lg bg-slate-800 hover:(bg-indigo-600 text-white)">About</Link>
+      <Link to="/posts/rust-core" class="nav-link px-3 py-1.5 rounded-lg bg-slate-800 hover:(bg-indigo-600 text-white)">Rust Core</Link>
+      <Link to="/posts/websockets" class="nav-link px-3 py-1.5 rounded-lg bg-slate-800 hover:(bg-indigo-600 text-white)">WebSockets</Link>
+      <button on:click={() => navigate("/posts/ssr-ssg")} class="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-medium cursor-pointer">
+        Programmatic Go →
+      </button>
+    </nav>
+  </header>
+
+  <main class="max-w-4xl mx-auto">
+    <Router>
+      <Route path="/">
+        <section class="hero-card p-6 rounded-2xl border border-slate-800 bg-slate-900/70 space-y-5">
+          <div class="flex flex-wrap gap-2">
+            <PostBadge tag="Router">History &amp; Hash SPA</PostBadge>
+            <PostBadge tag="SSR/SSG">4 Pre-Rendered Routes</PostBadge>
+            <PostBadge tag="WS RPC">RFC 6455 /api/ws</PostBadge>
+            <PostBadge tag="Minify">DCE + Mangling</PostBadge>
+          </div>
+
+          <h2 class="text-2xl font-bold text-white">Welcome to Zvelte v0.3.0</h2>
+          <p class="text-slate-300">
+            This page was pre-rendered to static HTML at build time with scoped styles and hydrated seamlessly in the browser.
+          </p>
+
+          <div class="flex flex-wrap gap-3">
+            <button on:click={() => fetchMeta("rust-core")} class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-semibold cursor-pointer">
+              Fetch via WebSocket ({visits})
+            </button>
+            <button on:click={startWsStream} class="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-semibold cursor-pointer">
+              Stream Python Generator (WS)
+            </button>
+          </div>
+
+          <div class="p-4 rounded-xl bg-slate-950 border border-slate-800 text-sm text-indigo-200">
+            <strong>WS RPC Response:</strong> {wsReply}
+          </div>
+
+          {#if wsFeed}
+            <div class="p-4 rounded-xl bg-slate-950 border border-emerald-800/60 text-sm text-emerald-300">
+              <strong>Live WS Stream:</strong> {wsFeed}
+            </div>
+          {/if}
+        </section>
+      </Route>
+
+      <Route path="/about">
+        <section class="hero-card p-6 rounded-2xl border border-slate-800 bg-slate-900/70 space-y-4">
+          <PostBadge tag="Architecture">Zero-Dep Rust Edition 2024</PostBadge>
+          <h2 class="text-2xl font-bold text-white">About Zvelte v0.3.0</h2>
+          <p class="text-slate-300">
+            Zvelte compiles Svelte-inspired components with embedded Python server blocks into minified, source-mapped web bundles, multi-page SSG routes, and a native RFC 6455 WebSocket RPC dev server — using only Rust std.
+          </p>
+          <Link to="/" class="inline-block text-indigo-400 underline">← Return Home</Link>
+        </section>
+      </Route>
+
+      <Route path="/posts/[slug]">
+        <article class="hero-card p-6 rounded-2xl border border-indigo-900/70 bg-slate-900/70 space-y-4">
+          <PostBadge tag="Dynamic Route">/posts/[slug]</PostBadge>
+          <h2 class="text-2xl font-bold text-white">Article: {$params.slug}</h2>
+          <p class="text-slate-400 text-sm">Full URL path: {$route.path}</p>
+          <button on:click={() => fetchMeta($params.slug)} class="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-semibold cursor-pointer">
+            Load '{$params.slug}' Metadata via WS RPC
+          </button>
+          <div class="p-4 rounded-xl bg-slate-950 border border-slate-800 text-sm text-indigo-200">
+            {wsReply}
+          </div>
+          <Link to="/" class="inline-block text-indigo-400 underline">← Back to Overview</Link>
+        </article>
+      </Route>
+
+      <Route path="*">
+        <section class="hero-card p-6 rounded-2xl border border-rose-900/60 bg-slate-900/70 space-y-3">
+          <h2 class="text-2xl font-bold text-rose-400">404 — Route Not Found</h2>
+          <p class="text-slate-300">No route matched <code>{$route.path}</code>.</p>
+          <Link to="/" class="inline-block text-indigo-400 underline">Go Home</Link>
+        </section>
+      </Route>
+    </Router>
+  </main>
+</div>
+
+<style>
+/* Scoped layout container using calc() preserved by the v0.3.0 CSS minifier */
+.nav-shell {
+  width: calc(100% - 0.5rem);
+  backdrop-filter: blur(10px);
+}
+.hero-card {
+  box-shadow: 0 20px 50px rgba(2, 6, 23, 0.55);
+}
+.nav-link {
+  text-decoration: none;
+  color: inherit;
+  transition: background-color 150ms ease, color 150ms ease;
+}
+</style>

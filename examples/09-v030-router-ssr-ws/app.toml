@@ -1,0 +1,43 @@
+[project]
+name = "v030-router-ssr-ws"
+version = "0.3.0"
+entry = "app.zvelte"
+
+[app]
+target = "web"
+mode = "hybrid"
+renderer = "js"
+strict = true
+
+[python]
+enabled = true
+executable = "python3"
+version = "3.10+"
+
+[routing]
+enabled = true
+mode = "history"
+base = ""
+prerender = ["/", "/about", "/posts/rust-core", "/posts/websockets"]
+
+[tailwind]
+enabled = true
+preflight = true
+
+[unocss]
+enabled = true
+attributify = true
+variant_groups = true
+
+[dev]
+host = "127.0.0.1"
+port = 3009
+hot_reload = true
+
+[build]
+output = "dist"
+cache = ".zvelte"
+ssr = true
+minify = true
+source_maps = true
+asset_hashing = true

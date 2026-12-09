@@ -3,22 +3,27 @@ use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
 use crate::compiler::codegen::build_project;
 use crate::config::toml_parser::parse_app_toml;
+use crate::devserver::ws::{
+    compute_ws_accept_key, extract_ws_key, read_ws_frame, write_ws_close, write_ws_pong,
+    write_ws_text, WsOpcode,
+};
 
 pub struct DevServer {
     project_dir: PathBuf,
     host: String,
     port: u16,
     listener: TcpListener,
-    python_child: Option<Child>,
+    python_child: Arc<Mutex<Option<Child>>>,
     python_executable: String,
     entry_file: String,
     watch_paths: Vec<PathBuf>,
     hot_reload: bool,
+    spa_fallback: bool,
     build_version: u64,
 }
 
@@ -71,11 +76,12 @@ impl DevServer {
             host: host.to_string(),
             port: active_port,
             listener,
-            python_child: None,
+            python_child: Arc::new(Mutex::new(None)),
             python_executable,
             entry_file: entry_file.clone(),
             watch_paths: vec![project_dir.join(&entry_file)],
             hot_reload,
+            spa_fallback: false,
             build_version: 1,
         })
     }
@@ -115,10 +121,12 @@ impl DevServer {
         None
     }
 
-    fn stop_worker(&mut self) {
-        if let Some(mut child) = self.python_child.take() {
-            let _ = child.kill();
-            let _ = child.wait();
+    fn stop_worker(&self) {
+        if let Ok(mut guard) = self.python_child.lock() {
+            if let Some(mut child) = guard.take() {
+                let _ = child.kill();
+                let _ = child.wait();
+            }
         }
     }
 
@@ -138,10 +146,7 @@ impl DevServer {
         out
     }
 
-    fn check_and_reload(
-        &mut self,
-        last_mtimes: &mut Vec<(PathBuf, Option<SystemTime>)>,
-    ) {
+    fn check_and_reload(&mut self, last_mtimes: &mut Vec<(PathBuf, Option<SystemTime>)>) {
         let current = self.read_mtimes();
         if current == *last_mtimes {
             return;
@@ -166,9 +171,13 @@ impl DevServer {
                     self.watch_paths = res.watch_paths;
                     *last_mtimes = self.read_mtimes();
                 }
+                self.spa_fallback = res.uses_routing;
                 self.build_version += 1;
                 self.stop_worker();
-                self.python_child = self.spawn_worker();
+                let spawned = self.spawn_worker();
+                if let Ok(mut guard) = self.python_child.lock() {
+                    *guard = spawned;
+                }
                 println!(
                     "  \x1b[36m↻\x1b[0m Source updated, rebuilt dev bundle (gen #{})",
                     self.build_version
@@ -186,11 +195,16 @@ impl DevServer {
         if !init_res.watch_paths.is_empty() {
             self.watch_paths = init_res.watch_paths;
         }
+        self.spa_fallback = init_res.uses_routing;
 
         // 2. Spawn supervised Python worker if worker.py exists
-        self.python_child = self.spawn_worker();
-        if self.python_child.is_some() {
-            println!("  \x1b[32m✔\x1b[0m Python server worker supervisor online");
+        let spawned = self.spawn_worker();
+        let has_worker = spawned.is_some();
+        if let Ok(mut guard) = self.python_child.lock() {
+            *guard = spawned;
+        }
+        if has_worker {
+            println!("  \x1b[32m✔\x1b[0m Python server worker supervisor online (HTTP RPC + SSE + WebSocket /api/ws)");
         }
 
         println!(
@@ -219,8 +233,6 @@ impl DevServer {
 
             match self.listener.accept() {
                 Ok((stream, _)) => {
-                    // Check reload immediately before handling request so rapid edits before
-                    // a client request are compiled deterministically
                     if self.hot_reload {
                         self.check_and_reload(&mut last_mtimes);
                     }
@@ -250,7 +262,6 @@ impl DevServer {
         let mut req_data = Vec::new();
         let mut header_end = None;
 
-        // Read until complete headers are received
         while header_end.is_none() {
             let n = match stream.read(&mut buf) {
                 Ok(0) => break,
@@ -292,6 +303,132 @@ impl DevServer {
         Ok(String::from_utf8_lossy(&req_data).into_owned())
     }
 
+    fn handle_ws_session(mut stream: TcpStream, worker_arc: Arc<Mutex<Option<Child>>>) {
+        let _ = stream.set_read_timeout(Some(Duration::from_secs(60)));
+        loop {
+            let frame = match read_ws_frame(&mut stream) {
+                Ok(Some(f)) => f,
+                Ok(None) | Err(_) => break,
+            };
+            match frame.opcode {
+                WsOpcode::Close => {
+                    let _ = write_ws_close(&mut stream);
+                    break;
+                }
+                WsOpcode::Ping => {
+                    if write_ws_pong(&mut stream, &frame.payload).is_err() {
+                        break;
+                    }
+                }
+                WsOpcode::Pong => {}
+                WsOpcode::Text => {
+                    let msg = String::from_utf8_lossy(&frame.payload);
+                    let trimmed = msg.trim();
+                    if trimmed.is_empty() {
+                        continue;
+                    }
+                    // Built-in lightweight WS JSON heartbeat ping
+                    if trimmed.contains("\"type\"") && trimmed.contains("\"ping\"") {
+                        if write_ws_text(&mut stream, r#"{"type":"pong"}"#).is_err() {
+                            break;
+                        }
+                        continue;
+                    }
+
+                    let is_stream = trimmed.contains("\"stream\": true")
+                        || trimmed.contains("\"stream\":true");
+
+                    let mut guard = match worker_arc.lock() {
+                        Ok(g) => g,
+                        Err(_) => break,
+                    };
+                    let Some(child) = guard.as_mut() else {
+                        let _ = write_ws_text(
+                            &mut stream,
+                            r#"{"error":"Python server worker is not running"}"#,
+                        );
+                        continue;
+                    };
+                    if let Some(stdin) = child.stdin.as_mut() {
+                        if stdin.write_all(trimmed.as_bytes()).is_err()
+                            || stdin.write_all(b"\n").is_err()
+                            || stdin.flush().is_err()
+                        {
+                            let _ = write_ws_text(
+                                &mut stream,
+                                r#"{"error":"Failed writing to Python worker"}"#,
+                            );
+                            continue;
+                        }
+                    }
+
+                    if let Some(stdout) = child.stdout.as_mut() {
+                        let mut reader = BufReader::new(stdout);
+                        if is_stream {
+                            loop {
+                                let mut resp_line = String::new();
+                                let n = reader.read_line(&mut resp_line).unwrap_or(0);
+                                if n == 0 {
+                                    break;
+                                }
+                                let r = resp_line.trim();
+                                if r.is_empty() {
+                                    continue;
+                                }
+                                if write_ws_text(&mut stream, r).is_err() {
+                                    return;
+                                }
+                                if r.contains("\"done\": true")
+                                    || r.contains("\"done\":true")
+                                    || r.contains("\"error\":")
+                                {
+                                    break;
+                                }
+                            }
+                        } else {
+                            let mut resp_line = String::new();
+                            let _ = reader.read_line(&mut resp_line);
+                            let r = resp_line.trim();
+                            let body = if !r.is_empty() {
+                                r
+                            } else {
+                                r#"{"error":"Empty response from Python worker"}"#
+                            };
+                            if write_ws_text(&mut stream, body).is_err() {
+                                break;
+                            }
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+
+    fn serve_html_file(&self, stream: &mut TcpStream, html_path: &Path) -> Result<(), String> {
+        if let Ok(mut content) = std::fs::read_to_string(html_path) {
+            if self.hot_reload {
+                let reload_script = r#"  <script>(function(){var v=null;setInterval(function(){fetch("/__zvelte_version").then(function(r){return r.text()}).then(function(n){if(v!==null&&v!==n){location.reload()}v=n}).catch(function(){})},500);})();</script>
+</body>"#;
+                if content.contains("</body>") {
+                    content = content.replacen("</body>", reload_script, 1);
+                }
+            }
+            let bytes = content.as_bytes();
+            let header = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nCache-Control: no-store\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                bytes.len()
+            );
+            stream.write_all(header.as_bytes()).map_err(|e| e.to_string())?;
+            stream.write_all(bytes).map_err(|e| e.to_string())?;
+        } else {
+            stream
+                .write_all(b"HTTP/1.1 500 Internal Error\r\n\r\n")
+                .map_err(|e| e.to_string())?;
+        }
+        Ok(())
+    }
+
     fn handle_client(&mut self, mut stream: TcpStream) -> Result<(), String> {
         let req_str = Self::read_http_request(&mut stream)?;
         if req_str.is_empty() {
@@ -305,9 +442,32 @@ impl DevServer {
             return Ok(());
         }
 
+        // RFC 6455 Bidirectional WebSocket RPC Upgrade (`GET /api/ws`)
+        if req_str.starts_with("GET /api/ws") {
+            if let Some(ws_key) = extract_ws_key(&req_str) {
+                let accept = compute_ws_accept_key(&ws_key);
+                let resp = format!(
+                    "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {}\r\n\r\n",
+                    accept
+                );
+                stream.write_all(resp.as_bytes()).map_err(|e| e.to_string())?;
+                let _ = stream.flush();
+                let worker_arc = Arc::clone(&self.python_child);
+                std::thread::spawn(move || {
+                    Self::handle_ws_session(stream, worker_arc);
+                });
+                return Ok(());
+            } else {
+                let bad = "HTTP/1.1 400 Bad Request\r\nContent-Type: text/plain\r\nContent-Length: 25\r\nConnection: close\r\n\r\nMissing Sec-WebSocket-Key";
+                stream.write_all(bad.as_bytes()).map_err(|e| e.to_string())?;
+                return Ok(());
+            }
+        }
+
         // Python SSE Streaming RPC Bridge (`POST /api/rpc/stream`)
         if req_str.starts_with("POST /api/rpc/stream") {
-            if self.python_child.is_none() {
+            let mut guard = self.python_child.lock().map_err(|e| e.to_string())?;
+            if guard.is_none() {
                 let err_body = r#"{"error": "Python server worker is not running"}"#;
                 let header = format!(
                     "HTTP/1.1 503 Service Unavailable\r\nContent-Type: application/json\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
@@ -334,7 +494,7 @@ impl DevServer {
                 r#"{"stream": true}"#.to_string()
             };
 
-            let child = self.python_child.as_mut().unwrap();
+            let child = guard.as_mut().unwrap();
             if let Some(stdin) = child.stdin.as_mut() {
                 stdin.write_all(payload_with_stream.as_bytes()).map_err(|e| e.to_string())?;
                 stdin.write_all(b"\n").map_err(|e| e.to_string())?;
@@ -373,9 +533,10 @@ impl DevServer {
             return Ok(());
         }
 
-        // Python Server RPC Bridge
+        // Python Server RPC Bridge (`POST /api/rpc`)
         if req_str.starts_with("POST /api/rpc") {
-            if self.python_child.is_none() {
+            let mut guard = self.python_child.lock().map_err(|e| e.to_string())?;
+            if guard.is_none() {
                 let err_body = r#"{"error": "Python server worker is not running"}"#;
                 let header = format!(
                     "HTTP/1.1 503 Service Unavailable\r\nContent-Type: application/json\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
@@ -396,7 +557,7 @@ impl DevServer {
 
             let req_body = req_str[body_start..].trim();
 
-            let child = self.python_child.as_mut().unwrap();
+            let child = guard.as_mut().unwrap();
             if let Some(stdin) = child.stdin.as_mut() {
                 stdin.write_all(req_body.as_bytes()).map_err(|e| e.to_string())?;
                 stdin.write_all(b"\n").map_err(|e| e.to_string())?;
@@ -425,8 +586,8 @@ impl DevServer {
             return Ok(());
         }
 
-        // Static & dev reload file serving
-        let path = if req_str.starts_with("GET ") {
+        // Static, SSG pre-rendered pages, and SPA history fallback serving
+        let raw_path = if req_str.starts_with("GET ") {
             let start = 4;
             let end = req_str[start..]
                 .find(|c: char| c.is_whitespace())
@@ -436,7 +597,7 @@ impl DevServer {
         } else {
             "/"
         };
-
+        let path = raw_path.split('?').next().unwrap_or("/");
         let dev_dir = self.project_dir.join(".zvelte/dev");
 
         if path == "/__zvelte_version" {
@@ -448,25 +609,7 @@ impl DevServer {
             stream.write_all(header.as_bytes()).map_err(|e| e.to_string())?;
             stream.write_all(body.as_bytes()).map_err(|e| e.to_string())?;
         } else if path == "/" || path == "/index.html" {
-            let html_path = dev_dir.join("index.html");
-            if let Ok(mut content) = std::fs::read_to_string(&html_path) {
-                if self.hot_reload {
-                    let reload_script = r#"  <script>(function(){var v=null;setInterval(function(){fetch("/__zvelte_version").then(function(r){return r.text()}).then(function(n){if(v!==null&&v!==n){location.reload()}v=n}).catch(function(){})},500);})();</script>
-</body>"#;
-                    if content.contains("</body>") {
-                        content = content.replacen("</body>", reload_script, 1);
-                    }
-                }
-                let bytes = content.as_bytes();
-                let header = format!(
-                    "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nCache-Control: no-store\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
-                    bytes.len()
-                );
-                stream.write_all(header.as_bytes()).map_err(|e| e.to_string())?;
-                stream.write_all(bytes).map_err(|e| e.to_string())?;
-            } else {
-                stream.write_all(b"HTTP/1.1 500 Internal Error\r\n\r\n").map_err(|e| e.to_string())?;
-            }
+            self.serve_html_file(&mut stream, &dev_dir.join("index.html"))?;
         } else if path == "/app.wasm" {
             let wasm_path = dev_dir.join("app.wasm");
             if let Ok(content) = std::fs::read(&wasm_path) {
@@ -499,6 +642,21 @@ impl DevServer {
                 );
                 stream.write_all(header.as_bytes()).map_err(|e| e.to_string())?;
                 stream.write_all(&content).map_err(|e| e.to_string())?;
+            } else {
+                let not_found = "HTTP/1.1 404 Not Found\r\nContent-Type: text/plain\r\nContent-Length: 9\r\nConnection: close\r\n\r\nNot Found";
+                stream.write_all(not_found.as_bytes()).map_err(|e| e.to_string())?;
+            }
+        } else if !path.contains("..")
+            && !path.starts_with("/api/")
+            && !path.rsplit('/').next().unwrap_or("").contains('.')
+        {
+            // Serve pre-rendered SSG route HTML if present, otherwise SPA history fallback when routing is active
+            let rel = path.trim_matches('/');
+            let ssg_candidate = dev_dir.join(rel).join("index.html");
+            if !rel.is_empty() && ssg_candidate.is_file() {
+                self.serve_html_file(&mut stream, &ssg_candidate)?;
+            } else if self.spa_fallback {
+                self.serve_html_file(&mut stream, &dev_dir.join("index.html"))?;
             } else {
                 let not_found = "HTTP/1.1 404 Not Found\r\nContent-Type: text/plain\r\nContent-Length: 9\r\nConnection: close\r\n\r\nNot Found";
                 stream.write_all(not_found.as_bytes()).map_err(|e| e.to_string())?;

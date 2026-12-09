@@ -1,6 +1,6 @@
 [package]
 name = "zvelte"
-version = "0.2.1"
+version = "0.3.0"
 edition = "2024"
 authors = ["Babar <babar@example.com>"]
 description = "A Python reactive web framework powered by a deep-optimized, zero-dependency Rust compiler & runtime."

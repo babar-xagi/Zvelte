@@ -8,7 +8,7 @@ use crate::config::toml_parser::parse_app_toml;
 use crate::devserver::server::DevServer;
 use crate::semantic::analyzer::validate_component;
 
-pub const VERSION: &str = "0.2.1";
+pub const VERSION: &str = "0.3.0";
 
 pub fn run(args: &[String]) -> Result<(), String> {
     if args.len() < 2 {
@@ -129,6 +129,9 @@ pub fn run(args: &[String]) -> Result<(), String> {
                 }
             }
             let mut trailing: Vec<String> = Vec::with_capacity(4);
+            if res.ssr_pages > 0 {
+                trailing.push(format!("{} pre-rendered SSR/SSG route(s)", res.ssr_pages));
+            }
             if res.source_map_bytes > 0 {
                 trailing.push(format!(
                     "{}.map ({} bytes) [Source Map v3]",
