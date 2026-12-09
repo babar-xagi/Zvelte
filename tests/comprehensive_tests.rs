@@ -20,7 +20,7 @@ use zvelte::compiler::native_compiler::{
 use zvelte::compiler::ssr::{match_route_pattern, render_graph_ssr};
 use zvelte::compiler::tailwind::compile_tailwind;
 use zvelte::compiler::unocss::{compile_all_styles, expand_variant_groups};
-use zvelte::compiler::wasm_compiler::compile_wasm_module;
+use zvelte::compiler::wasm_compiler::{compile_wasm_module, generate_wasm_js_bridge};
 use zvelte::config::toml_parser::{parse_app_toml, TomlError};
 use zvelte::config::types::{AppMode, Renderer, TailwindConfig, UnoCssConfig};
 use zvelte::devserver::server::DevServer;
@@ -584,6 +584,7 @@ fn test_all_repo_examples_check_and_build() {
         "07-components-slots",
         "08-v020-showcase",
         "09-v030-router-ssr-ws",
+        "10-v040-wasm-memory",
     ];
 
     for ex in examples {
@@ -687,6 +688,18 @@ fn test_all_repo_examples_check_and_build() {
             assert!(js.contains("__zvelte_ws_rpc"));
             assert!(js.contains("__matchRoute"));
             assert!(!js.contains("function __sanitizeHtml("), "unused __sanitizeHtml should be DCE-pruned");
+        }
+        if ex == "10-v040-wasm-memory" {
+            assert!(res.wasm_bytes > 0, "expected generated app.wasm");
+            assert!(res.worker_bytes > 0, "expected generated worker.py");
+            assert!(res.source_map_bytes > 0, "expected minified source map");
+            let wasm = fs::read(tmp.path().join("dist/app.wasm")).unwrap();
+            assert!(wasm.starts_with(b"\0asm\x01\0\0\0"));
+            let js = fs::read_to_string(tmp.path().join("dist").join(&res.js_filename)).unwrap();
+            assert!(js.contains("__wasm_write_str"));
+            assert!(js.contains("__wasm_unpack_str"));
+            assert!(js.contains("__wasm_unpack_json"));
+            assert!(js.contains("wasi_snapshot_preview1"));
         }
     }
 }
@@ -2457,4 +2470,811 @@ fn test_v030_full_js_css_html_minifier_dce_and_mangling() {
     let min_with_map = minify_js(with_map);
     assert!(!min_with_map.contains("drop me"));
     assert!(min_with_map.contains("//# sourceMappingURL=app.js.map"));
+}
+
+
+// =========================================================================
+// 13. v0.4.0 — WASM Linear Memory, Strings/JSON, WASI, C-ABI & PEP 427 Packaging
+// =========================================================================
+
+#[test]
+fn test_v040_wasm_linear_memory_allocator_and_bytecode_execution() {
+    // Minimal spec-compliant WebAssembly 1.0 binary decoder & stack-machine executor
+    // so we prove the emitted `.wasm` bytecode runs cleanly end-to-end on real 64 KiB pages.
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    enum WVal {
+        I32(i32),
+        I64(i64),
+        F32(f32),
+        F64(f64),
+    }
+    impl WVal {
+        fn as_i32(self) -> i32 {
+            match self {
+                WVal::I32(v) => v,
+                other => panic!("expected i32, got {:?}", other),
+            }
+        }
+        fn as_i64(self) -> i64 {
+            match self {
+                WVal::I64(v) => v,
+                other => panic!("expected i64, got {:?}", other),
+            }
+        }
+    }
+
+    fn read_uleb(b: &[u8], p: &mut usize) -> u64 {
+        let mut res = 0u64;
+        let mut shift = 0u32;
+        loop {
+            let byte = b[*p];
+            *p += 1;
+            res |= ((byte & 0x7f) as u64) << shift;
+            if (byte & 0x80) == 0 {
+                return res;
+            }
+            shift += 7;
+        }
+    }
+    fn read_sleb(b: &[u8], p: &mut usize) -> i64 {
+        let mut res = 0i64;
+        let mut shift = 0u32;
+        let mut byte;
+        loop {
+            byte = b[*p];
+            *p += 1;
+            res |= ((byte & 0x7f) as i64) << shift;
+            shift += 7;
+            if (byte & 0x80) == 0 {
+                break;
+            }
+        }
+        if shift < 64 && (byte & 0x40) != 0 {
+            res |= !0i64 << shift;
+        }
+        res
+    }
+
+    struct WasmVm {
+        types: Vec<(Vec<u8>, Vec<u8>)>,
+        imports: Vec<(String, String, u32)>,
+        fn_types: Vec<u32>,
+        bodies: Vec<(Vec<u8>, Vec<u8>)>, // (extra_local_types, code)
+        exports: std::collections::HashMap<String, (u8, u32)>,
+        memory: Vec<u8>,
+        max_pages: u32,
+        globals: Vec<WVal>,
+        wasi_stdout: Vec<String>,
+        mock_clock_ns: u64,
+    }
+
+    impl WasmVm {
+        fn load(wasm: &[u8]) -> Self {
+            assert_eq!(&wasm[..8], b"\0asm\x01\0\0\0");
+            let mut vm = Self {
+                types: Vec::new(),
+                imports: Vec::new(),
+                fn_types: Vec::new(),
+                bodies: Vec::new(),
+                exports: std::collections::HashMap::new(),
+                memory: Vec::new(),
+                max_pages: 256,
+                globals: Vec::new(),
+                wasi_stdout: Vec::new(),
+                mock_clock_ns: 1_700_000_123_000_000, // 1_700_000_123 ms
+            };
+            let mut p = 8usize;
+            while p < wasm.len() {
+                let sec_id = wasm[p];
+                p += 1;
+                let sec_len = read_uleb(wasm, &mut p) as usize;
+                let sec_end = p + sec_len;
+                match sec_id {
+                    1 => {
+                        let cnt = read_uleb(wasm, &mut p);
+                        for _ in 0..cnt {
+                            assert_eq!(wasm[p], 0x60);
+                            p += 1;
+                            let np = read_uleb(wasm, &mut p) as usize;
+                            let params = wasm[p..p + np].to_vec();
+                            p += np;
+                            let nr = read_uleb(wasm, &mut p) as usize;
+                            let rets = wasm[p..p + nr].to_vec();
+                            p += nr;
+                            vm.types.push((params, rets));
+                        }
+                    }
+                    2 => {
+                        let cnt = read_uleb(wasm, &mut p);
+                        for _ in 0..cnt {
+                            let ml = read_uleb(wasm, &mut p) as usize;
+                            let m = String::from_utf8(wasm[p..p + ml].to_vec()).unwrap();
+                            p += ml;
+                            let nl = read_uleb(wasm, &mut p) as usize;
+                            let n = String::from_utf8(wasm[p..p + nl].to_vec()).unwrap();
+                            p += nl;
+                            let kind = wasm[p];
+                            p += 1;
+                            assert_eq!(kind, 0x00);
+                            let tid = read_uleb(wasm, &mut p) as u32;
+                            vm.imports.push((m, n, tid));
+                        }
+                    }
+                    3 => {
+                        let cnt = read_uleb(wasm, &mut p);
+                        for _ in 0..cnt {
+                            vm.fn_types.push(read_uleb(wasm, &mut p) as u32);
+                        }
+                    }
+                    5 => {
+                        let cnt = read_uleb(wasm, &mut p);
+                        assert_eq!(cnt, 1);
+                        let flags = wasm[p];
+                        p += 1;
+                        let min_pages = read_uleb(wasm, &mut p) as usize;
+                        if flags == 1 {
+                            vm.max_pages = read_uleb(wasm, &mut p) as u32;
+                        }
+                        vm.memory = vec![0u8; min_pages * 65536];
+                    }
+                    6 => {
+                        let cnt = read_uleb(wasm, &mut p);
+                        for _ in 0..cnt {
+                            let val_ty = wasm[p];
+                            p += 1;
+                            let _mut = wasm[p];
+                            p += 1;
+                            let op = wasm[p];
+                            p += 1;
+                            let init = match (val_ty, op) {
+                                (0x7F, 0x41) => WVal::I32(read_sleb(wasm, &mut p) as i32),
+                                _ => panic!("unsupported global init"),
+                            };
+                            assert_eq!(wasm[p], 0x0B);
+                            p += 1;
+                            vm.globals.push(init);
+                        }
+                    }
+                    7 => {
+                        let cnt = read_uleb(wasm, &mut p);
+                        for _ in 0..cnt {
+                            let nl = read_uleb(wasm, &mut p) as usize;
+                            let name = String::from_utf8(wasm[p..p + nl].to_vec()).unwrap();
+                            p += nl;
+                            let kind = wasm[p];
+                            p += 1;
+                            let idx = read_uleb(wasm, &mut p) as u32;
+                            vm.exports.insert(name, (kind, idx));
+                        }
+                    }
+                    10 => {
+                        let cnt = read_uleb(wasm, &mut p);
+                        for _ in 0..cnt {
+                            let blen = read_uleb(wasm, &mut p) as usize;
+                            let bend = p + blen;
+                            let lgroups = read_uleb(wasm, &mut p);
+                            let mut extra_locals = Vec::new();
+                            for _ in 0..lgroups {
+                                let lcnt = read_uleb(wasm, &mut p);
+                                let lty = wasm[p];
+                                p += 1;
+                                for _ in 0..lcnt {
+                                    extra_locals.push(lty);
+                                }
+                            }
+                            let code = wasm[p..bend].to_vec();
+                            p = bend;
+                            vm.bodies.push((extra_locals, code));
+                        }
+                    }
+                    11 => {
+                        let cnt = read_uleb(wasm, &mut p);
+                        for _ in 0..cnt {
+                            assert_eq!(wasm[p], 0x00);
+                            p += 1;
+                            assert_eq!(wasm[p], 0x41);
+                            p += 1;
+                            let off = read_sleb(wasm, &mut p) as usize;
+                            assert_eq!(wasm[p], 0x0B);
+                            p += 1;
+                            let dlen = read_uleb(wasm, &mut p) as usize;
+                            vm.memory[off..off + dlen].copy_from_slice(&wasm[p..p + dlen]);
+                            p += dlen;
+                        }
+                    }
+                    other => panic!("unexpected wasm section id {}", other),
+                }
+                assert_eq!(p, sec_end, "section {} length mismatch", sec_id);
+            }
+            vm
+        }
+
+        fn find_matching_else_or_end(code: &[u8], start_pc: usize) -> (Option<usize>, usize) {
+            let mut pc = start_pc;
+            let mut depth = 0usize;
+            let mut else_pc = None;
+            while pc < code.len() {
+                let op = code[pc];
+                pc += 1;
+                match op {
+                    0x02 | 0x03 | 0x04 => {
+                        pc += 1; // blocktype
+                        depth += 1;
+                    }
+                    0x05 => {
+                        if depth == 0 && else_pc.is_none() {
+                            else_pc = Some(pc);
+                        }
+                    }
+                    0x0B => {
+                        if depth == 0 {
+                            return (else_pc, pc);
+                        }
+                        depth -= 1;
+                    }
+                    0x0C | 0x0D | 0x10 | 0x20 | 0x21 | 0x22 | 0x23 | 0x24 => {
+                        let _ = read_uleb(code, &mut pc);
+                    }
+                    0x3F | 0x40 => {
+                        pc += 1;
+                    }
+                    0x28 | 0x29 | 0x2B | 0x2D | 0x36 | 0x39 | 0x3A => {
+                        let _ = read_uleb(code, &mut pc);
+                        let _ = read_uleb(code, &mut pc);
+                    }
+                    0x41 | 0x42 => {
+                        let _ = read_sleb(code, &mut pc);
+                    }
+                    0x43 => pc += 4,
+                    0x44 => pc += 8,
+                    _ => {}
+                }
+            }
+            panic!("unterminated structured block");
+        }
+
+        fn call_export(&mut self, name: &str, args: &[WVal]) -> Option<WVal> {
+            let &(kind, idx) = self.exports.get(name).unwrap_or_else(|| panic!("missing export {}", name));
+            assert_eq!(kind, 0x00);
+            self.call_fn(idx, args)
+        }
+
+        fn call_fn(&mut self, fn_idx: u32, args: &[WVal]) -> Option<WVal> {
+            let n_imp = self.imports.len() as u32;
+            if fn_idx < n_imp {
+                let (ref m, ref n, _) = self.imports[fn_idx as usize];
+                assert_eq!(m, "wasi_snapshot_preview1");
+                if n == "fd_write" {
+                    let _fd = args[0].as_i32();
+                    let iovs = args[1].as_i32() as usize;
+                    let iovs_len = args[2].as_i32() as usize;
+                    let nwritten = args[3].as_i32() as usize;
+                    let mut total = 0u32;
+                    let mut out = String::new();
+                    for i in 0..iovs_len {
+                        let base = iovs + i * 8;
+                        let ptr = u32::from_le_bytes(self.memory[base..base + 4].try_into().unwrap()) as usize;
+                        let len = u32::from_le_bytes(self.memory[base + 4..base + 8].try_into().unwrap()) as usize;
+                        out.push_str(&String::from_utf8_lossy(&self.memory[ptr..ptr + len]));
+                        total += len as u32;
+                    }
+                    self.memory[nwritten..nwritten + 4].copy_from_slice(&total.to_le_bytes());
+                    self.wasi_stdout.push(out);
+                    return Some(WVal::I32(0));
+                } else if n == "clock_time_get" {
+                    let out_ptr = args[2].as_i32() as usize;
+                    self.memory[out_ptr..out_ptr + 8].copy_from_slice(&self.mock_clock_ns.to_le_bytes());
+                    return Some(WVal::I32(0));
+                }
+                panic!("unsupported import {}", n);
+            }
+
+            let def_idx = (fn_idx - n_imp) as usize;
+            let tid = self.fn_types[def_idx] as usize;
+            let (_, ref rets) = self.types[tid];
+            let has_ret = !rets.is_empty();
+            let (extra_locals, code) = self.bodies[def_idx].clone();
+            let mut locals = args.to_vec();
+            for lty in extra_locals {
+                locals.push(match lty {
+                    0x7F => WVal::I32(0),
+                    0x7E => WVal::I64(0),
+                    0x7D => WVal::F32(0.0),
+                    0x7C => WVal::F64(0.0),
+                    _ => WVal::I32(0),
+                });
+            }
+
+            // Control frames: (is_loop, start_pc, end_pc, stack_height, has_result)
+            let mut frames: Vec<(bool, usize, usize, usize, bool)> =
+                vec![(false, 0, code.len(), 0, has_ret)];
+            let mut stack: Vec<WVal> = Vec::new();
+            let mut pc = 0usize;
+
+            while pc < code.len() {
+                let op = code[pc];
+                pc += 1;
+                match op {
+                    0x02 => {
+                        let bt = code[pc];
+                        pc += 1;
+                        let (_, end_pc) = Self::find_matching_else_or_end(&code, pc);
+                        frames.push((false, pc, end_pc, stack.len(), bt != 0x40));
+                    }
+                    0x03 => {
+                        let bt = code[pc];
+                        pc += 1;
+                        let (_, end_pc) = Self::find_matching_else_or_end(&code, pc);
+                        frames.push((true, pc, end_pc, stack.len(), bt != 0x40));
+                    }
+                    0x04 => {
+                        let bt = code[pc];
+                        pc += 1;
+                        let cond = stack.pop().unwrap().as_i32();
+                        let (else_pc, end_pc) = Self::find_matching_else_or_end(&code, pc);
+                        if cond != 0 {
+                            frames.push((false, pc, end_pc, stack.len(), bt != 0x40));
+                        } else if let Some(epc) = else_pc {
+                            frames.push((false, epc, end_pc, stack.len(), bt != 0x40));
+                            pc = epc;
+                        } else {
+                            pc = end_pc;
+                        }
+                    }
+                    0x05 => {
+                        let f = frames.pop().unwrap();
+                        pc = f.2;
+                    }
+                    0x0B => {
+                        frames.pop();
+                        if frames.is_empty() {
+                            break;
+                        }
+                    }
+                    0x0C => {
+                        let depth = read_uleb(&code, &mut pc) as usize;
+                        let target_idx = frames.len() - 1 - depth;
+                        let target = frames[target_idx];
+                        if target.0 {
+                            frames.truncate(target_idx + 1);
+                            stack.truncate(target.3);
+                            pc = target.1;
+                        } else {
+                            let val = if target.4 { stack.pop() } else { None };
+                            frames.truncate(target_idx);
+                            stack.truncate(target.3);
+                            if let Some(v) = val {
+                                stack.push(v);
+                            }
+                            pc = target.2;
+                        }
+                    }
+                    0x0D => {
+                        let depth = read_uleb(&code, &mut pc) as usize;
+                        let cond = stack.pop().unwrap().as_i32();
+                        if cond != 0 {
+                            let target_idx = frames.len() - 1 - depth;
+                            let target = frames[target_idx];
+                            if target.0 {
+                                frames.truncate(target_idx + 1);
+                                stack.truncate(target.3);
+                                pc = target.1;
+                            } else {
+                                let val = if target.4 { stack.pop() } else { None };
+                                frames.truncate(target_idx);
+                                stack.truncate(target.3);
+                                if let Some(v) = val {
+                                    stack.push(v);
+                                }
+                                pc = target.2;
+                            }
+                        }
+                    }
+                    0x0F => break,
+                    0x10 => {
+                        let callee = read_uleb(&code, &mut pc) as u32;
+                        let ctid = if callee < n_imp {
+                            self.imports[callee as usize].2 as usize
+                        } else {
+                            self.fn_types[(callee - n_imp) as usize] as usize
+                        };
+                        let nparams = self.types[ctid].0.len();
+                        let mut cargs = vec![WVal::I32(0); nparams];
+                        for k in (0..nparams).rev() {
+                            cargs[k] = stack.pop().unwrap();
+                        }
+                        if let Some(rv) = self.call_fn(callee, &cargs) {
+                            stack.push(rv);
+                        }
+                    }
+                    0x1A => {
+                        stack.pop().unwrap();
+                    }
+                    0x20 => {
+                        let idx = read_uleb(&code, &mut pc) as usize;
+                        stack.push(locals[idx]);
+                    }
+                    0x21 => {
+                        let idx = read_uleb(&code, &mut pc) as usize;
+                        locals[idx] = stack.pop().unwrap();
+                    }
+                    0x22 => {
+                        let idx = read_uleb(&code, &mut pc) as usize;
+                        let v = *stack.last().unwrap();
+                        locals[idx] = v;
+                    }
+                    0x23 => {
+                        let idx = read_uleb(&code, &mut pc) as usize;
+                        stack.push(self.globals[idx]);
+                    }
+                    0x24 => {
+                        let idx = read_uleb(&code, &mut pc) as usize;
+                        self.globals[idx] = stack.pop().unwrap();
+                    }
+                    0x28 => {
+                        let _align = read_uleb(&code, &mut pc);
+                        let off = read_uleb(&code, &mut pc) as usize;
+                        let addr = (stack.pop().unwrap().as_i32() as u32 as usize) + off;
+                        let v = i32::from_le_bytes(self.memory[addr..addr + 4].try_into().unwrap());
+                        stack.push(WVal::I32(v));
+                    }
+                    0x29 => {
+                        let _align = read_uleb(&code, &mut pc);
+                        let off = read_uleb(&code, &mut pc) as usize;
+                        let addr = (stack.pop().unwrap().as_i32() as u32 as usize) + off;
+                        let v = i64::from_le_bytes(self.memory[addr..addr + 8].try_into().unwrap());
+                        stack.push(WVal::I64(v));
+                    }
+                    0x2D => {
+                        let _align = read_uleb(&code, &mut pc);
+                        let off = read_uleb(&code, &mut pc) as usize;
+                        let addr = (stack.pop().unwrap().as_i32() as u32 as usize) + off;
+                        stack.push(WVal::I32(self.memory[addr] as i32));
+                    }
+                    0x36 => {
+                        let _align = read_uleb(&code, &mut pc);
+                        let off = read_uleb(&code, &mut pc) as usize;
+                        let val = stack.pop().unwrap().as_i32();
+                        let addr = (stack.pop().unwrap().as_i32() as u32 as usize) + off;
+                        self.memory[addr..addr + 4].copy_from_slice(&val.to_le_bytes());
+                    }
+                    0x3A => {
+                        let _align = read_uleb(&code, &mut pc);
+                        let off = read_uleb(&code, &mut pc) as usize;
+                        let val = stack.pop().unwrap().as_i32() as u8;
+                        let addr = (stack.pop().unwrap().as_i32() as u32 as usize) + off;
+                        self.memory[addr] = val;
+                    }
+                    0x3F => {
+                        assert_eq!(code[pc], 0x00);
+                        pc += 1;
+                        stack.push(WVal::I32((self.memory.len() / 65536) as i32));
+                    }
+                    0x40 => {
+                        assert_eq!(code[pc], 0x00);
+                        pc += 1;
+                        let delta = stack.pop().unwrap().as_i32() as u32;
+                        let cur = (self.memory.len() / 65536) as u32;
+                        if cur + delta <= self.max_pages {
+                            self.memory.resize(((cur + delta) as usize) * 65536, 0);
+                            stack.push(WVal::I32(cur as i32));
+                        } else {
+                            stack.push(WVal::I32(-1));
+                        }
+                    }
+                    0x41 => stack.push(WVal::I32(read_sleb(&code, &mut pc) as i32)),
+                    0x42 => stack.push(WVal::I64(read_sleb(&code, &mut pc))),
+                    0x45 => {
+                        let a = stack.pop().unwrap().as_i32();
+                        stack.push(WVal::I32(if a == 0 { 1 } else { 0 }));
+                    }
+                    0x46 => { let b = stack.pop().unwrap().as_i32(); let a = stack.pop().unwrap().as_i32(); stack.push(WVal::I32((a == b) as i32)); }
+                    0x47 => { let b = stack.pop().unwrap().as_i32(); let a = stack.pop().unwrap().as_i32(); stack.push(WVal::I32((a != b) as i32)); }
+                    0x48 => { let b = stack.pop().unwrap().as_i32(); let a = stack.pop().unwrap().as_i32(); stack.push(WVal::I32((a < b) as i32)); }
+                    0x4A => { let b = stack.pop().unwrap().as_i32(); let a = stack.pop().unwrap().as_i32(); stack.push(WVal::I32((a > b) as i32)); }
+                    0x4B => { let b = stack.pop().unwrap().as_i32() as u32; let a = stack.pop().unwrap().as_i32() as u32; stack.push(WVal::I32((a > b) as i32)); }
+                    0x4C => { let b = stack.pop().unwrap().as_i32(); let a = stack.pop().unwrap().as_i32(); stack.push(WVal::I32((a <= b) as i32)); }
+                    0x4E => { let b = stack.pop().unwrap().as_i32(); let a = stack.pop().unwrap().as_i32(); stack.push(WVal::I32((a >= b) as i32)); }
+                    0x4F => { let b = stack.pop().unwrap().as_i32() as u32; let a = stack.pop().unwrap().as_i32() as u32; stack.push(WVal::I32((a >= b) as i32)); }
+                    0x6A => { let b = stack.pop().unwrap().as_i32(); let a = stack.pop().unwrap().as_i32(); stack.push(WVal::I32(a.wrapping_add(b))); }
+                    0x6B => { let b = stack.pop().unwrap().as_i32(); let a = stack.pop().unwrap().as_i32(); stack.push(WVal::I32(a.wrapping_sub(b))); }
+                    0x6C => { let b = stack.pop().unwrap().as_i32(); let a = stack.pop().unwrap().as_i32(); stack.push(WVal::I32(a.wrapping_mul(b))); }
+                    0x71 => { let b = stack.pop().unwrap().as_i32(); let a = stack.pop().unwrap().as_i32(); stack.push(WVal::I32(a & b)); }
+                    0x72 => { let b = stack.pop().unwrap().as_i32(); let a = stack.pop().unwrap().as_i32(); stack.push(WVal::I32(a | b)); }
+                    0x74 => { let b = stack.pop().unwrap().as_i32(); let a = stack.pop().unwrap().as_i32(); stack.push(WVal::I32(a.wrapping_shl(b as u32))); }
+                    0x76 => { let b = stack.pop().unwrap().as_i32(); let a = stack.pop().unwrap().as_i32() as u32; stack.push(WVal::I32(a.wrapping_shr(b as u32) as i32)); }
+                    0x80 => { let b = stack.pop().unwrap().as_i64() as u64; let a = stack.pop().unwrap().as_i64() as u64; stack.push(WVal::I64((a / b) as i64)); }
+                    0x84 => { let b = stack.pop().unwrap().as_i64(); let a = stack.pop().unwrap().as_i64(); stack.push(WVal::I64(a | b)); }
+                    0x86 => { let b = stack.pop().unwrap().as_i64(); let a = stack.pop().unwrap().as_i64(); stack.push(WVal::I64(a.wrapping_shl(b as u32))); }
+                    0x88 => { let b = stack.pop().unwrap().as_i64(); let a = stack.pop().unwrap().as_i64() as u64; stack.push(WVal::I64(a.wrapping_shr(b as u32) as i64)); }
+                    0xA7 => { let a = stack.pop().unwrap().as_i64(); stack.push(WVal::I32(a as i32)); }
+                    0xAD => { let a = stack.pop().unwrap().as_i32() as u32; stack.push(WVal::I64(a as i64)); }
+                    other => panic!("unhandled wasm opcode 0x{:02X} at pc {}", other, pc - 1),
+                }
+            }
+
+            if has_ret {
+                Some(stack.pop().expect("expected return value on stack"))
+            } else {
+                None
+            }
+        }
+
+        fn write_str(&mut self, s: &str) -> (i32, i32) {
+            let bytes = s.as_bytes();
+            let ptr = self.call_export("__zvelte_alloc", &[WVal::I32(bytes.len() as i32)]).unwrap().as_i32();
+            self.memory[ptr as usize..ptr as usize + bytes.len()].copy_from_slice(bytes);
+            (ptr, bytes.len() as i32)
+        }
+
+        fn unpack_str(&self, packed: i64) -> String {
+            let u = packed as u64;
+            let ptr = ((u >> 32) & 0xffff_ffff) as usize;
+            let len = (u & 0xffff_ffff) as usize;
+            String::from_utf8(self.memory[ptr..ptr + len].to_vec()).unwrap()
+        }
+    }
+
+    let rust_wasm = r#"
+#[no_mangle]
+pub extern "C" fn fib_wasm(n: i32) -> i32 {
+    if n <= 1 { n } else { fib_wasm(n - 1) + fib_wasm(n - 2) }
+}
+
+#[no_mangle]
+pub extern "C" fn count_vowels(s: &str) -> i32 {
+    let mut i: i32 = 0;
+    let mut total: i32 = 0;
+    while i < s.len() {
+        let ch: i32 = s.byte_at(i);
+        if ch == b'a' || ch == b'e' || ch == b'i' || ch == b'o' || ch == b'u'
+            || ch == b'A' || ch == b'E' || ch == b'I' || ch == b'O' || ch == b'U'
+        {
+            total += 1;
+        }
+        i += 1;
+    }
+    total
+}
+
+#[no_mangle]
+pub extern "C" fn to_uppercase_wasm(s: &str) -> String {
+    let out: i32 = mem_alloc(s.len());
+    let mut i: i32 = 0;
+    while i < s.len() {
+        let mut ch: i32 = s.byte_at(i);
+        if ch >= b'a' && ch <= b'z' {
+            ch = ch - 32;
+        }
+        mem_store_u8(out + i, ch);
+        i += 1;
+    }
+    str_pack(out, s.len())
+}
+
+#[no_mangle]
+pub extern "C" fn wrap_json_wasm(payload: Json) -> Json {
+    let prefix_len: i32 = str_lit_len("{\"engine\":\"zvelte-wasm\",\"data\":");
+    let suffix_len: i32 = str_lit_len("}");
+    let total: i32 = prefix_len + payload.len() + suffix_len;
+    let out: i32 = mem_alloc(total);
+    mem_copy_str(out, "{\"engine\":\"zvelte-wasm\",\"data\":");
+    mem_copy(out + prefix_len, payload.as_ptr(), payload.len());
+    mem_copy_str(out + prefix_len + payload.len(), "}");
+    wasi_log(out, total);
+    str_pack(out, total)
+}
+
+#[no_mangle]
+pub extern "C" fn static_greeting() -> String {
+    "Hello from WASM Data!"
+}
+
+#[no_mangle]
+pub extern "C" fn now_ms() -> i64 {
+    wasi_clock_ms()
+}
+"#;
+
+    let out = compile_wasm_module(rust_wasm, None).expect("compile rich wasm module");
+    assert!(out.used_builtin);
+    assert_eq!(out.exported_functions.len(), 6);
+
+    let mut vm = WasmVm::load(&out.wasm_bytes);
+    // 1. Numeric recursion still works identically
+    assert_eq!(vm.call_export("fib_wasm", &[WVal::I32(10)]).unwrap().as_i32(), 55);
+
+    // 2. Static Section 11 data literal returned as packed i64 fat-pointer
+    let static_packed = vm.call_export("static_greeting", &[]).unwrap().as_i64();
+    assert_eq!(vm.unpack_str(static_packed), "Hello from WASM Data!");
+
+    // 3. Linear memory UTF-8 read (`count_vowels`) and write/transform (`to_uppercase_wasm`)
+    let (p1, l1) = vm.write_str("Hello Zvelte v0.4.0!");
+    assert_eq!(
+        vm.call_export("count_vowels", &[WVal::I32(p1), WVal::I32(l1)]).unwrap().as_i32(),
+        4
+    );
+    let upper_packed = vm
+        .call_export("to_uppercase_wasm", &[WVal::I32(p1), WVal::I32(l1)])
+        .unwrap()
+        .as_i64();
+    assert_eq!(vm.unpack_str(upper_packed), "HELLO ZVELTE V0.4.0!");
+
+    // 4. Linear memory JSON wrap + WASI Preview 1 fd_write capture
+    let (pj, lj) = vm.write_str(r#"{"ok":true,"n":7}"#);
+    let json_packed = vm
+        .call_export("wrap_json_wasm", &[WVal::I32(pj), WVal::I32(lj)])
+        .unwrap()
+        .as_i64();
+    let expected_json = r#"{"engine":"zvelte-wasm","data":{"ok":true,"n":7}}"#;
+    assert_eq!(vm.unpack_str(json_packed), expected_json);
+    assert_eq!(vm.wasi_stdout, vec![expected_json.to_string()]);
+
+    // 5. WASI Preview 1 clock_time_get
+    assert_eq!(vm.call_export("now_ms", &[]).unwrap().as_i64(), 1_700_000_123);
+
+    // 6. Allocator auto-grows linear memory beyond 1 page (64 KiB) & reset restores heap pointer
+    assert_eq!(vm.memory.len(), 65536);
+    let big_ptr = vm.call_export("__zvelte_alloc", &[WVal::I32(70_000)]).unwrap().as_i32();
+    assert!(big_ptr >= 1024);
+    assert!(vm.memory.len() >= 131_072, "expected memory.grow to 2+ pages, got {}", vm.memory.len());
+    vm.call_export("__zvelte_reset_heap", &[]);
+    let after_reset = vm.call_export("__zvelte_alloc", &[WVal::I32(8)]).unwrap().as_i32();
+    assert_eq!(after_reset, 1024);
+}
+
+#[test]
+fn test_v040_wasm_wasi_imports_and_js_bridge_marshaling() {
+    // Pure numeric module must NOT emit Section 2 (Import)
+    let pure_src = "pub extern \"C\" fn add(a: i32, b: i32) -> i32 { a + b }";
+    let pure_out = compile_wasm_module(pure_src, None).expect("compile pure wasm");
+    assert!(
+        !pure_out.wasm_bytes.windows(b"wasi_snapshot_preview1".len()).any(|w| w == b"wasi_snapshot_preview1"),
+        "pure wasm module should not import WASI"
+    );
+
+    // Module with string, JSON, and WASI exports emits full JS marshaling + WASI shim
+    let rich_src = r#"
+pub extern "C" fn add(a: i32, b: i32) -> i32 { a + b }
+pub extern "C" fn upper(s: &str) -> String { str_pack(s.as_ptr(), s.len()) }
+pub extern "C" fn echo_json(data: Json) -> Json { wasi_log(data.as_ptr(), data.len()); str_pack(data.as_ptr(), data.len()) }
+"#;
+    let rich_out = compile_wasm_module(rich_src, None).expect("compile rich wasm");
+    assert!(
+        rich_out.wasm_bytes.windows(b"wasi_snapshot_preview1".len()).any(|w| w == b"wasi_snapshot_preview1"),
+        "expected WASI import section when wasi_log is called"
+    );
+
+    let js = generate_wasm_js_bridge(&rich_out.exported_functions, &rich_out.wasm_bytes, "/app.wasm");
+    assert!(js.contains("wasi_snapshot_preview1"));
+    assert!(js.contains("fd_write:"));
+    assert!(js.contains("clock_time_get:"));
+    assert!(js.contains("function __wasm_write_str("));
+    assert!(js.contains("function __wasm_unpack_str("));
+    assert!(js.contains("function __wasm_write_json("));
+    assert!(js.contains("function __wasm_unpack_json("));
+    // Numeric export uses direct fast path
+    assert!(js.contains("return __wasm_exports.add(...args);"));
+    // String & JSON exports auto-marshal across linear memory
+    assert!(js.contains("const __s0 = __wasm_write_str(args[0]); __wargs.push(__s0[0], __s0[1]);"));
+    assert!(js.contains("return __wasm_unpack_str(__wres);"));
+    assert!(js.contains("const __j0 = __wasm_write_json(args[0]); __wargs.push(__j0[0], __j0[1]);"));
+    assert!(js.contains("return __wasm_unpack_json(__wres);"));
+}
+
+#[test]
+fn test_v040_native_ctypes_string_marshaling_support() {
+    let rust_code = r#"
+// pub extern "C" fn commented_out(x: i32) -> i32 { x }
+#[no_mangle]
+pub extern "C" fn greet_c(name: *const c_char, repeat: i32) -> *const c_char { name }
+"#;
+    let funcs = parse_exported_functions(rust_code);
+    assert_eq!(funcs.len(), 1);
+    assert_eq!(funcs[0].name, "greet_c");
+    assert_eq!(funcs[0].params[0].type_name, "*const c_char");
+    assert_eq!(funcs[0].return_type, "*const c_char");
+
+    let py = generate_ctypes_bindings(&funcs);
+    assert!(py.contains("\"*const c_char\": ctypes.c_char_p"));
+    assert!(py.contains("a.encode(\"utf-8\") if isinstance(a, str) else a"));
+    assert!(py.contains("_res.decode(\"utf-8\", errors=\"replace\")"));
+}
+
+#[test]
+fn test_v040_python_package_and_pep427_wheel_builder() {
+    let manifest_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let wheel_script = manifest_dir.join("scripts/build_wheel.py");
+    assert!(wheel_script.is_file(), "missing scripts/build_wheel.py");
+    assert!(manifest_dir.join("pyproject.toml").is_file(), "missing pyproject.toml");
+    assert!(manifest_dir.join(".cargo/config.toml").is_file(), "missing .cargo/config.toml");
+    assert!(manifest_dir.join(".github/workflows/ci.yml").is_file(), "missing ci.yml");
+    assert!(manifest_dir.join(".github/workflows/release.yml").is_file(), "missing release.yml");
+
+    let bin_path = Path::new(env!("CARGO_BIN_EXE_zvelte"));
+    assert!(bin_path.is_file(), "expected compiled zvelte binary at {:?}", bin_path);
+
+    let tmp = TempDir::new("pep427_wheel");
+    let wheel_dir = tmp.path().join("wheels");
+
+    let build_out = Command::new("python3")
+        .arg(&wheel_script)
+        .arg("--binary")
+        .arg(bin_path)
+        .arg("--out-dir")
+        .arg(&wheel_dir)
+        .arg("--platform-tag")
+        .arg("manylinux_2_17_x86_64")
+        .output()
+        .expect("run scripts/build_wheel.py");
+    assert!(
+        build_out.status.success(),
+        "build_wheel.py failed: {}",
+        String::from_utf8_lossy(&build_out.stderr)
+    );
+
+    let whl_path = wheel_dir.join(format!("zvelte-{}-py3-none-manylinux_2_17_x86_64.whl", VERSION));
+    assert!(whl_path.is_file(), "expected wheel file {:?}", whl_path);
+
+    // Verify PEP 427 contents, every SHA-256 RECORD digest, and live `python3 -m zvelte --version` execution
+    let extract_dir = tmp.path().join("site_packages");
+    let verify_script = r#"
+import base64, hashlib, os, subprocess, sys, zipfile
+
+whl, extract_dir, expected_ver = sys.argv[1], sys.argv[2], sys.argv[3]
+dist_info = f"zvelte-{expected_ver}.dist-info"
+with zipfile.ZipFile(whl, "r") as zf:
+    names = set(zf.namelist())
+    for req in [
+        "zvelte/__init__.py",
+        "zvelte/__main__.py",
+        "zvelte/cli.py",
+        "zvelte/bin/zvelte",
+        f"{dist_info}/METADATA",
+        f"{dist_info}/WHEEL",
+        f"{dist_info}/entry_points.txt",
+        f"{dist_info}/RECORD",
+    ]:
+        assert req in names, f"missing {req} in wheel"
+
+    # Verify every SHA-256 entry in PEP 427 RECORD
+    record_lines = zf.read(f"{dist_info}/RECORD").decode("utf-8").strip().splitlines()
+    for line in record_lines:
+        arc, digest_field, size_field = line.split(",")
+        if arc.endswith("/RECORD"):
+            assert digest_field == "" and size_field == ""
+            continue
+        data = zf.read(arc)
+        expected_b64 = base64.urlsafe_b64encode(hashlib.sha256(data).digest()).rstrip(b"=").decode("ascii")
+        assert digest_field == f"sha256={expected_b64}", f"hash mismatch for {arc}"
+        assert int(size_field) == len(data), f"size mismatch for {arc}"
+
+    zf.extractall(extract_dir)
+
+env = os.environ.copy()
+env["PYTHONPATH"] = extract_dir
+env.pop("ZVELTE_BIN", None)
+res_cli = subprocess.run([sys.executable, "-m", "zvelte", "--version"], env=env, capture_output=True, text=True, check=True)
+assert res_cli.stdout.strip() == f"zvelte version {expected_ver}", f"got: {res_cli.stdout}"
+
+res_api = subprocess.run([sys.executable, "-c", "import zvelte; print(zvelte.version())"], env=env, capture_output=True, text=True, check=True)
+assert res_api.stdout.strip() == f"zvelte version {expected_ver}", f"got: {res_api.stdout}"
+print("PEP427_OK")
+"#;
+
+    let verify_out = Command::new("python3")
+        .arg("-c")
+        .arg(verify_script)
+        .arg(&whl_path)
+        .arg(&extract_dir)
+        .arg(VERSION)
+        .output()
+        .expect("verify PEP 427 wheel");
+    assert!(
+        verify_out.status.success(),
+        "wheel verification failed:\nstdout: {}\nstderr: {}",
+        String::from_utf8_lossy(&verify_out.stdout),
+        String::from_utf8_lossy(&verify_out.stderr)
+    );
+    assert!(String::from_utf8_lossy(&verify_out.stdout).contains("PEP427_OK"));
 }

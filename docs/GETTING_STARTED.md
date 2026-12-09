@@ -24,24 +24,29 @@
 
 ## 🛠️ Step 1: Build & Install Zvelte
 
-Clone the repository and compile the zero-dependency Rust release binary (`1,018.7 KB` `release` with `opt-level = 3` fat LTO, or `818.3 KB` `release-small` with `opt-level = "z"`, including built-in Tailwind CSS & UnoCSS compilers, multi-file component bundler, source maps, Python SSE streaming & `wasm32` emitter):
+Clone the repository and compile the zero-dependency Rust release binary (`1,203.6 KB` `release` with `opt-level = 3` fat LTO, or `931.1 KB` `release-small` with `opt-level = "z"`, including built-in Tailwind CSS & UnoCSS compilers, multi-file component bundler, Client Router, SSR/SSG pre-renderer, RFC 6455 WebSocket RPC, token-level minifier, source maps & linear-memory `wasm32`/WASI emitter):
 
 ```bash
 # 1. Clone the repository
 git clone git@github.com:babar-xagi/Zvelte.git
 cd Zvelte
 
-# 2. Run the full compiler & integration test suite (41 tests)
+# 2. Run the full compiler & integration test suite (50 tests)
 cargo test -- --test-threads=1
 
 # 3. Build deep-optimized release binary (opt-level = 3, fat LTO, stripped)
 cargo build --release
-# Optional size-optimized 818 KB binary:
+# Optional size-optimized 931.1 KB binary:
 # cargo build --profile release-small
+# Optional static musl binary (requires x86_64-unknown-linux-musl + musl-tools):
+# ./scripts/build_release_artifacts.sh x86_64-unknown-linux-musl release
 
-# 4. Install to your local user bin directory
+# 4. Install to your local user bin directory (or package a PEP 427 Python wheel)
 mkdir -p ~/.local/bin
 cp target/release/zvelte ~/.local/bin/
+# Or build a pip-installable platform wheel:
+# python3 scripts/build_wheel.py --binary target/release/zvelte --out-dir dist/wheels
+# pip install dist/wheels/zvelte-0.4.0-*.whl
 
 # 5. Verify installation
 zvelte --version
@@ -49,7 +54,7 @@ zvelte --version
 
 Expected output:
 ```text
-zvelte version 0.2.1
+zvelte version 0.4.0
 ```
 
 ---

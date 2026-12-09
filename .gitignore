@@ -9,3 +9,7 @@ rustc-ice-*.txt
 dist/
 __pycache__/
 *.pyc
+*.whl
+*.egg-info/
+release-artifacts/
+python/zvelte/bin/

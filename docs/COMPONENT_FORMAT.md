@@ -44,7 +44,7 @@ Attributes on `<script>` are optional and default sensibly:
 | `<script>` | JavaScript | Client | Browser-side client script. |
 | `<script context="server">` | Python | Server | Shorthand defaulting to Python server. |
 | `<script lang="rust">` *(optional)* | Rust | Native (`cdylib`) | Optional native C-ABI module (`pub extern "C" fn`) compiled via `rustc` and linked into Python via `ctypes` (`mode = "hybrid"` or `"rust"`). |
-| `<script lang="rust" context="wasm">` | Rust | WebAssembly (`wasm32`) | Compiles `pub extern "C" fn` functions to executable `app.wasm` (`rustc --target wasm32-unknown-unknown` or built-in zero-dep `.wasm` emitter) wrapped for browser JS (`v0.2.0+`). |
+| `<script lang="rust" context="wasm">` | Rust | WebAssembly (`wasm32`) | Compiles `pub extern "C" fn` functions (numeric, linear-memory `&str`/`String`/`Json`, and WASI Preview 1 `wasi_log`/`wasi_clock_ms`) to executable `app.wasm` (`v0.4.0+`) wrapped with `TextEncoder`/`TextDecoder`/`JSON` & WASI browser bindings. |
 
 ### Safe Automatic State Extraction
 Top-level literal assignments in `<script lang="python">` (e.g., `name = "Babar"`, `count = 0`, `flag = True`, `items = ["a", "b"]`) automatically become client reactive state.
@@ -59,6 +59,26 @@ Top-level `def fn(...)` / `async def fn(...)` declarations in `<script lang="pyt
 - `await fn_ws_stream(...args, onChunk)` — Live Python generator push streaming over WebSocket (auto-falls back to SSE)
 
 Python `async def` coroutines run via `asyncio.run(...)`, sync/async Python generators (`yield`) stream chunk-by-chunk, and `.then(...)` chains remain supported.
+
+### WebAssembly Linear-Memory String/JSON Marshaling & WASI (`v0.4.0+`)
+Inside `<script lang="rust" context="wasm">`, functions can accept and return `&str`, `String`, and `Json` directly alongside numeric types (`i32`, `i64`, `f32`, `f64`). Zvelte's zero-dependency WebAssembly compiler exports `memory`, `__zvelte_alloc`, `__zvelte_reset_heap`, `__zvelte_memcpy`, Section 11 static string data, and optional `wasi_snapshot_preview1` imports (`wasi_log`, `wasi_log_str`, `wasi_clock_ms`):
+```html
+<script lang="rust" context="wasm">
+#[no_mangle]
+pub extern "C" fn to_uppercase_wasm(s: &str) -> String {
+    let out: i32 = mem_alloc(s.len());
+    let mut i: i32 = 0;
+    while i < s.len() {
+        let mut ch: i32 = s.byte_at(i);
+        if ch >= b'a' && ch <= b'z' { ch = ch - 32; }
+        mem_store_u8(out + i, ch);
+        i += 1;
+    }
+    str_pack(out, s.len())
+}
+</script>
+```
+Supported built-in WASM intrinsics: `mem_alloc`, `mem_reset_heap`, `mem_load_u8`, `mem_store_u8`, `mem_load_i32`, `mem_store_i32`, `mem_load_f64`, `mem_store_f64`, `mem_copy`, `mem_copy_str`, `mem_size`, `mem_grow`, `str_pack`, `str_ptr`, `str_len`, `str_lit_ptr`, `str_lit_len`, `s.len()`, `s.as_ptr()`, `s.byte_at(i)`, `wasi_log`, `wasi_log_str`, and `wasi_clock_ms`.
 
 ---
 

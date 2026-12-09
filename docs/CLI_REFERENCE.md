@@ -1,6 +1,6 @@
 # 🛠️ Zvelte CLI Reference Manual
 
-> Command-line interface documentation for `zvelte` (`0.3.0`, deep-optimized Rust core).
+> Command-line interface documentation for `zvelte` (`0.4.0`, deep-optimized Rust core). Also invocable as `python3 -m zvelte` or via `pip install zvelte`.
 
 ---
 
@@ -21,7 +21,7 @@ zvelte <command> [path]
 | `zvelte build` | `[path]` | Compiles production assets (`index.html`, `app.js`, `app.js.map`, `worker.py`) into `[build] output` (default: `dist/`). |
 | `zvelte dev` | `[path]` | Starts the Rust HTTP dev server with port fallback, multi-file hot reload watching, and CPython RPC supervisor. |
 | `zvelte clean` | `[path]` | Removes configured build output, cache (`.zvelte/`), and legacy `.rustby/` while preserving source files. |
-| `zvelte --version` | None | Prints `zvelte version 0.3.0`. |
+| `zvelte --version` | None | Prints `zvelte version 0.4.0`. |
 | `zvelte --help` | None | Displays usage help. |
 
 ---
@@ -44,7 +44,7 @@ Writes production artifacts to `[build] output` (default `dist/`), honoring `[bu
 - `<route>/index.html`: Multi-page SSG pre-rendered HTML files for every extra route in `[routing] prerender` (e.g. `dist/about/index.html`, `dist/posts/rust-core/index.html`) referencing `/<js_filename>`.
 - `app.js` *(or `app.<8hex>.js` when `asset_hashing = true`)*: Multi-component reactive DOM runtime, optional client-side router, child component factories, slot builders, XSS URL/HTML sanitizers (DCE-pruned when unused under `minify = true`), lifecycle/transition runtime, HTTP RPC / SSE / WebSocket (`ws://.../api/ws`) client proxies, optional embedded `wasm32` bindings, and trailing `//# sourceMappingURL=...`.
 - `app.js.map` *(or `app.<8hex>.js.map`)*: ECMA-426 Base64 VLQ Source Map v3 JSON mapping generated JS (including minified JS 1:1!) back to all resolved `.zvelte` source files (emitted when `[build] source_maps = true`).
-- `app.wasm`: Standalone `wasm32` WebAssembly module compiled via `rustc --target wasm32-unknown-unknown` or Zvelte's built-in zero-dependency WebAssembly binary compiler when `<script context="wasm">` or `renderer = "wasm"` is used.
+- `app.wasm`: Standalone `wasm32` WebAssembly module compiled via Zvelte's built-in zero-dependency WebAssembly binary compiler (supporting linear memory, `__zvelte_alloc`, static data segments, `&str`/`String`/`Json` fat-pointer ABI, and WASI Preview 1) or optional `rustc --target wasm32-unknown-unknown` when `<script context="wasm">` or `renderer = "wasm"` is used.
 - `worker.py`: Standalone CPython stdio JSON-RPC & generator SSE/WS streaming worker (emitted when Python server or native Rust scripts exist across any component in the graph).
 - `libnative.so` / `libnative.dylib` / `native.dll`: Compiled shared library (emitted only when `<script lang="rust" context="native">` is used in `hybrid`/`rust` mode).
 

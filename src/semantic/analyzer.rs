@@ -136,6 +136,11 @@ fn is_builtin(name: &str) -> bool {
             | "onDestroy"
             | "WebAssembly"
             | "WebSocket"
+            | "BigInt"
+            | "TextEncoder"
+            | "TextDecoder"
+            | "Uint8Array"
+            | "DataView"
             | "navigate"
             | "$route"
             | "$params"
@@ -144,6 +149,9 @@ fn is_builtin(name: &str) -> bool {
             | "__zvelte_rpc_stream"
             | "__zvelte_ws_rpc"
             | "__zvelte_ws_stream"
+            | "__zvelte_wasm"
+            | "__zvelte_wasm_memory"
+            | "__zvelte_wasi_stdout"
     )
 }
 

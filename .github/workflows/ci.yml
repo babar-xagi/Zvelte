@@ -1,0 +1,45 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Test (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Run full Cargo test suite
+        run: cargo test -- --test-threads=1
+
+      - name: Build release binary
+        run: cargo build --release
+
+      - name: Build and smoke-test PEP 427 Python wheel
+        shell: bash
+        run: |
+          BIN="target/release/zvelte"
+          if [ -f "target/release/zvelte.exe" ]; then BIN="target/release/zvelte.exe"; fi
+          python3 scripts/build_wheel.py --binary "$BIN" --out-dir /tmp/zvelte-ci-wheel
+          WHL=$(ls /tmp/zvelte-ci-wheel/zvelte-*.whl | head -n 1)
+          python3 -m zipfile -e "$WHL" /tmp/zvelte-ci-extracted
+          PYTHONPATH=/tmp/zvelte-ci-extracted python3 -m zvelte --version

@@ -1,0 +1,138 @@
+<script lang="rust" context="wasm">
+#[no_mangle]
+pub extern "C" fn fib_wasm(n: i32) -> i32 {
+    if n <= 1 {
+        n
+    } else {
+        fib_wasm(n - 1) + fib_wasm(n - 2)
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn count_vowels(s: &str) -> i32 {
+    let mut i: i32 = 0;
+    let mut total: i32 = 0;
+    while i < s.len() {
+        let ch: i32 = s.byte_at(i);
+        if ch == b'a' || ch == b'e' || ch == b'i' || ch == b'o' || ch == b'u'
+            || ch == b'A' || ch == b'E' || ch == b'I' || ch == b'O' || ch == b'U'
+        {
+            total += 1;
+        }
+        i += 1;
+    }
+    total
+}
+
+#[no_mangle]
+pub extern "C" fn to_uppercase_wasm(s: &str) -> String {
+    let out: i32 = mem_alloc(s.len());
+    let mut i: i32 = 0;
+    while i < s.len() {
+        let mut ch: i32 = s.byte_at(i);
+        if ch >= b'a' && ch <= b'z' {
+            ch = ch - 32;
+        }
+        mem_store_u8(out + i, ch);
+        i += 1;
+    }
+    str_pack(out, s.len())
+}
+
+#[no_mangle]
+pub extern "C" fn wrap_json_wasm(payload: Json) -> Json {
+    let prefix_len: i32 = str_lit_len("{\"engine\":\"zvelte-wasm\",\"data\":");
+    let suffix_len: i32 = str_lit_len("}");
+    let total: i32 = prefix_len + payload.len() + suffix_len;
+    let out: i32 = mem_alloc(total);
+    mem_copy_str(out, "{\"engine\":\"zvelte-wasm\",\"data\":");
+    mem_copy(out + prefix_len, payload.as_ptr(), payload.len());
+    mem_copy_str(out + prefix_len + payload.len(), "}");
+    wasi_log(out, total);
+    str_pack(out, total)
+}
+</script>
+
+<script lang="python" context="server">
+def verify_on_server(text):
+    vowels = sum(1 for c in str(text) if c.lower() in "aeiou")
+    return f"Python server agrees: '{str(text).upper()}' has {vowels} vowels."
+</script>
+
+<script>
+let inputText = "Hello Zvelte v0.4.0 WebAssembly";
+let fibN = 10;
+let jsonResult = "Click 'Wrap JSON in WASM' to marshal a JS object through linear memory";
+let serverNote = "";
+let wasiLogs = 0;
+
+function runJsonWrap() {
+  const res = wrap_json_wasm({ text: inputText, fib: fib_wasm(fibN), vowels: count_vowels(inputText) });
+  jsonResult = JSON.stringify(res);
+  wasiLogs = __zvelte_wasi_stdout.length;
+}
+
+async function checkPython() {
+  serverNote = await verify_on_server(inputText);
+}
+</script>
+
+<div class="min-h-screen bg-slate-950 text-slate-100 p-8 font-sans">
+  <main class="max-w-3xl mx-auto space-y-6">
+    <header class="p-6 rounded-2xl border border-slate-800 bg-slate-900/80 space-y-2">
+      <span class="inline-block px-3 py-1 rounded-full text-xs font-semibold bg-indigo-500/20 text-indigo-300 border border-indigo-500/30">
+        Zvelte v0.4.0 — WASM Linear Memory + WASI Preview 1
+      </span>
+      <h1 class="text-2xl font-bold text-white">Zero-Dep Rust WebAssembly String &amp; JSON Marshaling</h1>
+      <p class="text-sm text-slate-400">
+        Pass JS strings and JSON objects directly across shared WebAssembly linear memory with automatic bump allocation and browser WASI stdout capture.
+      </p>
+    </header>
+
+    <section class="p-6 rounded-2xl border border-slate-800 bg-slate-900/70 space-y-4">
+      <label class="block text-sm font-medium text-slate-300">Input UTF-8 Text</label>
+      <input
+        type="text"
+        bind:value={inputText}
+        class="w-full px-4 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-white focus:outline-none focus:border-indigo-500"
+      />
+
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-4 pt-2">
+        <div class="p-4 rounded-xl bg-slate-950 border border-slate-800">
+          <div class="text-xs text-slate-400">WASM to_uppercase_wasm()</div>
+          <div class="text-sm font-mono text-emerald-300 mt-1 break-all">{to_uppercase_wasm(inputText)}</div>
+        </div>
+        <div class="p-4 rounded-xl bg-slate-950 border border-slate-800">
+          <div class="text-xs text-slate-400">WASM count_vowels()</div>
+          <div class="text-2xl font-bold text-indigo-300 mt-1">{count_vowels(inputText)}</div>
+        </div>
+        <div class="p-4 rounded-xl bg-slate-950 border border-slate-800">
+          <div class="text-xs text-slate-400">WASM fib_wasm({fibN})</div>
+          <div class="text-2xl font-bold text-amber-300 mt-1">{fib_wasm(fibN)}</div>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap gap-3 pt-2">
+        <button on:click={runJsonWrap} class="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-semibold cursor-pointer">
+          Wrap JSON in WASM + WASI Log ({wasiLogs})
+        </button>
+        <button on:click={checkPython} class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-semibold cursor-pointer">
+          Cross-Check on Python Server
+        </button>
+        <button on:click={() => fibN = fibN >= 15 ? 5 : fibN + 1} class="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 cursor-pointer">
+          Next fibN ({fibN})
+        </button>
+      </div>
+
+      <div class="p-4 rounded-xl bg-slate-950 border border-slate-800 text-xs font-mono text-sky-300 break-all">
+        {jsonResult}
+      </div>
+
+      {#if serverNote}
+        <div class="p-4 rounded-xl bg-slate-950 border border-emerald-800/60 text-sm text-emerald-300">
+          {serverNote}
+        </div>
+      {/if}
+    </section>
+  </main>
+</div>

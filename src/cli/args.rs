@@ -8,7 +8,7 @@ use crate::config::toml_parser::parse_app_toml;
 use crate::devserver::server::DevServer;
 use crate::semantic::analyzer::validate_component;
 
-pub const VERSION: &str = "0.3.0";
+pub const VERSION: &str = "0.4.0";
 
 pub fn run(args: &[String]) -> Result<(), String> {
     if args.len() < 2 {

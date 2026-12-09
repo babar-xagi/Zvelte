@@ -7,6 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.4.0] - 2026-12-09
+
+### 🧠 Rich WebAssembly Linear-Memory Strings/JSON, WASI Preview 1, C-ABI Strings & Cross-Platform `pip` Distribution
+- **Shared WASM Linear Memory, Bump Allocator & Static Data Segments ([wasm_compiler.rs](src/compiler/wasm_compiler.rs)):**
+  - Extended Zvelte's zero-dependency WebAssembly binary emitter with **Section 5 (Memory: 1..256 pages)**, **Section 6 (Mutable `__heap_ptr` Global)**, **Section 11 (Active Data Segments at offset 64)**, and built-in exported runtime functions `__zvelte_alloc` (8-byte aligned bump allocator with automatic `memory.grow`), `__zvelte_reset_heap`, and `__zvelte_memcpy`.
+  - Added linear-memory intrinsics (`mem_alloc`, `mem_reset_heap`, `mem_load_u8`, `mem_store_u8`, `mem_load_i32`, `mem_store_i32`, `mem_load_f64`, `mem_store_f64`, `mem_copy`, `mem_copy_str`, `mem_size`, `mem_grow`), byte/char literals (`b'a'`), `i64` bitwise/shift/extend opcodes, and fat-pointer helpers (`str_pack`, `str_ptr`, `str_len`, `str_lit_ptr`, `str_lit_len`).
+  - Added ergonomic `&str`, `String`, and `Json` parameter/return ABI with slice method sugar (`s.len()`, `s.as_ptr()`, `s.byte_at(i)`), emitting automatic `TextEncoder` / `TextDecoder` / `JSON.stringify` / `JSON.parse` browser wrappers while keeping numeric exports zero-overhead.
+- **WASI Preview 1 (`wasi_snapshot_preview1`) Support ([wasm_compiler.rs](src/compiler/wasm_compiler.rs)):**
+  - Added `wasi_log`, `wasi_log_str`, and `wasi_clock_ms` emitting conditional **Section 2 (Import Section)** (`wasi_snapshot_preview1.fd_write`, `clock_time_get`) only when used (zero imports on pure modules).
+  - Added a built-in zero-dependency browser `wasi_snapshot_preview1` shim (`fd_write` capturing to `window.__zvelte_wasi_stdout`, `clock_time_get`, `random_get`, `proc_exit`, `environ_*`, `args_*`) in `generate_wasm_js_bridge`.
+- **Native Rust C-ABI String Marshaling ([native_compiler.rs](src/compiler/native_compiler.rs)):**
+  - Extended `parse_exported_functions` (skipping commented signatures) and `generate_ctypes_bindings` with `ctypes.c_char_p` UTF-8 encode/decode marshaling for `*const c_char`, `*mut c_char`, `*const i8`, `*const u8`, `&str`, and `String`.
+- **Static Musl Releases, GitHub Actions CI/CD & `pip install zvelte` Packaging ([pyproject.toml](pyproject.toml), [python/zvelte/](python/zvelte/cli.py), [scripts/build_wheel.py](scripts/build_wheel.py), [.cargo/config.toml](.cargo/config.toml), [.github/workflows/](.github/workflows/release.yml)):**
+  - Added PEP 621 Python package (`zvelte` CLI console script + `python -m zvelte` + programmatic Python API) and zero-dependency stdlib PEP 427 binary platform `.whl` builder with SHA-256 `RECORD` verification.
+  - Added static musl `+crt-static` target config (`x86_64-unknown-linux-musl`, `aarch64-unknown-linux-musl`), cross-platform artifact builder [`scripts/build_release_artifacts.sh`](scripts/build_release_artifacts.sh), cross-OS `ci.yml`, and automated 6-target GitHub Release + PyPI Trusted Publishing `release.yml`.
+- **New Showcase Example & Live WASM 1.0 VM Test Suite ([examples/10-v040-wasm-memory](examples/10-v040-wasm-memory/), [tests/comprehensive_tests.rs](tests/comprehensive_tests.rs)):**
+  - Added `examples/10-v040-wasm-memory` (`764 B` `app.wasm` built in `3.62 ms`).
+  - Expanded test suite to **50 passing tests** (`2` unit + `48` integration tests), including a real WebAssembly 1.0 binary decoder & stack-machine VM executing generated `.wasm` bytecode live on linear memory pages plus an end-to-end PEP 427 `.whl` build + SHA-256 `RECORD` + `python3 -m zvelte --version` test.
+
+---
+
 ## [0.3.0] - 2026-12-09
 
 ### 🧭 Client-Side Router, Multi-Page SSR/SSG Pre-Rendering, RFC 6455 WebSocket RPC & Token-Level Minification

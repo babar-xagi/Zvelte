@@ -20,6 +20,9 @@ pub fn parse_exported_functions(code: &str) -> Vec<NativeFunction> {
 
     for raw_line in code.lines() {
         let line = raw_line.trim();
+        if line.starts_with("//") || line.starts_with("/*") {
+            continue;
+        }
         if !line.contains("extern \"C\" fn ") && !line.contains("extern fn ") {
             continue;
         }
@@ -116,6 +119,13 @@ def _get_ctypes_type(t_name):
         "f32": ctypes.c_float,
         "f64": ctypes.c_double,
         "bool": ctypes.c_bool,
+        "*const c_char": ctypes.c_char_p,
+        "*mut c_char": ctypes.c_char_p,
+        "*const i8": ctypes.c_char_p,
+        "*const u8": ctypes.c_char_p,
+        "&str": ctypes.c_char_p,
+        "String": ctypes.c_char_p,
+        "c_str": ctypes.c_char_p,
         "void": None,
     }
     return m.get(t_name, ctypes.c_int32)
@@ -154,9 +164,22 @@ def _get_ctypes_type(t_name):
             name, name
         );
         out.push_str("                c_args.append(float(a))\n");
+        let _ = writeln!(
+            out,
+            "            elif i < len(_func_{}.argtypes) and _func_{}.argtypes[i] is ctypes.c_char_p:",
+            name, name
+        );
+        out.push_str("                c_args.append(a.encode(\"utf-8\") if isinstance(a, str) else a)\n");
         out.push_str("            else:\n");
         out.push_str("                c_args.append(a)\n");
-        let _ = writeln!(out, "        return _func_{}(*c_args)", name);
+        let _ = writeln!(out, "        _res = _func_{}(*c_args)", name);
+        let _ = writeln!(
+            out,
+            "        if _func_{}.restype is ctypes.c_char_p and isinstance(_res, (bytes, bytearray)):",
+            name
+        );
+        out.push_str("            return _res.decode(\"utf-8\", errors=\"replace\")\n");
+        out.push_str("        return _res\n");
         out.push_str("else:\n");
         let _ = writeln!(out, "    def {}(*args):", name);
         let _ = writeln!(

@@ -7,20 +7,22 @@
 [![Python 3.10+](https://img.shields.io/badge/Language-Python%203.10+-blue.svg)](https://www.python.org/)
 [![Tailwind CSS](https://img.shields.io/badge/Styling-Tailwind%20%2B%20UnoCSS-38bdf8.svg)](https://unocss.dev/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
-[![Release: v0.3.0](https://img.shields.io/badge/Release-v0.3.0-brightgreen.svg)](https://github.com/babar-xagi/Zvelte/releases/tag/v0.3.0)
+[![Release: v0.4.0](https://img.shields.io/badge/Release-v0.4.0-brightgreen.svg)](https://github.com/babar-xagi/Zvelte/releases/tag/v0.4.0)
 
 ---
 
 ## 🌟 Highlights
 
 - 🐍 **Developed for Python:** Write Python backend functions, streaming AI generators (`yield`), database queries, and data processing directly inside your component (`<script lang="python">`).
-- 🦀 **Powered by Deep-Optimized Rust (`v0.3.0`, Zero Crate Dependencies):** Written 100% in `std`-only Rust with word-chunked `FxHasher`, compile-time ASCII LUTs, zero-copy `&[u8]` parsing, zero-clone AST validation & CSS graph compilation, stack-allocated DOM identifiers (`StackVar`), and disk-first `wasm32` sysroot detection — **`1,167.1 KB`** (`release`, `opt-level = 3`, fat LTO) or **`906.7 KB`** (`release-small`, `opt-level = "z"`) stripped single binary compiling full multi-page SSR/SSG apps in **`~6.6 ms`**!
+- 🦀 **Powered by Deep-Optimized Rust (`v0.4.0`, Zero Crate Dependencies):** Written 100% in `std`-only Rust with word-chunked `FxHasher`, compile-time ASCII LUTs, zero-copy `&[u8]` parsing, zero-clone AST validation & CSS graph compilation, stack-allocated DOM identifiers (`StackVar`), and disk-first `wasm32` sysroot detection — **`1,203.6 KB`** (`release`, `opt-level = 3`, fat LTO) or **`931.1 KB`** (`release-small`, `opt-level = "z"`) stripped single binary!
+- 🧠 **Rich WebAssembly Linear Memory, String/JSON Marshaling & WASI Preview 1 (`v0.4.0`):** `<script lang="rust" context="wasm">` emits shared linear memory (`memory`), bump allocator (`__zvelte_alloc` / `__zvelte_reset_heap` / `__zvelte_memcpy`), Section 11 static data segments, automatic UTF-8 `&str`/`String` & `Json` marshaling across `TextEncoder`/`TextDecoder`, and optional `wasi_snapshot_preview1` (`fd_write`, `clock_time_get`) host bindings (`764 B` compiled `app.wasm` in `3.62 ms`), plus `*const c_char` UTF-8 string support in native `ctypes` bindings.
+- 📦 **Static Musl Cross-Platform Releases & `pip install zvelte` Packaging (`v0.4.0`):** Includes PEP 621 [`pyproject.toml`](pyproject.toml), Python launcher [`python/zvelte/`](python/zvelte/), zero-dependency PEP 427 wheel builder [`scripts/build_wheel.py`](scripts/build_wheel.py), static `musl` Cargo config [`.cargo/config.toml`](.cargo/config.toml), and automated multi-platform GitHub Actions CI & Release workflows (`.github/workflows/`).
 - 🧭 **Client-Side Router & Multi-Page SSR/SSG (`v0.3.0`):** Built-in `<Router>`, `<Route path="...">`, `<Link to="...">`, `navigate()`, reactive `$route` & `$params`, dynamic `[slug]` / `:slug` / `[...rest]` / `*` route matching, History & Hash modes, SPA dev fallback, and build-time static HTML pre-rendering (`[build] ssr = true` + `[routing] prerender = [...]`) emitting SEO-ready `dist/<route>/index.html` with scoped `[data-zv-*]` styles and clean client hydration.
 - 🔌 **Full Bidirectional WebSocket RPC (`ws://.../api/ws`, `v0.3.0`):** Pure-Rust RFC 6455 WebSocket server (FIPS 180-4 SHA-1 + Base64 handshake and binary frame codec) multiplexing JSON-RPC (`<fn>_ws(...)`) and live Python generator push streaming (`<fn>_ws_stream(...)`) with automatic HTTP/SSE fallback.
 - 🗜️ **Full Token-Level JS/CSS/HTML Minifier (`[build] minify = true`, `v0.3.0`):** Real CSS minification (preserving `calc(...)` and strings), Dead-Code Elimination (DCE) on unused internal runtime helpers (`__safeUrl`, `__sanitizeHtml`, `__zvelte_transition`), safe collision-free mangling of compiler-internal DOM identifiers, and 1:1 ECMA-426 v3 source map line alignment (**25.9% smaller JS** & **13.8% smaller HTML/CSS** on `09-v030-router-ssr-ws`).
 - 🔥 **Rich Svelte Directives, Lifecycles & Transitions:** Supports `{#await promise}...{:then res}...{:catch err}{/await}`, sanitized `{@html expr}`, `onMount`/`onDestroy`, `$effect` / statement `$: { ... }`, `use:action` (`update` + `destroy`), and built-in `transition:fade|fly|scale|slide`.
 - 📡 **Python SSE Streaming (`POST /api/rpc/stream`):** Stream Python sync/async generator tokens chunk-by-chunk over Server-Sent Events directly into reactive UI state via `<fn>_stream(...)`.
-- 🧩 **Zero-Dep `wasm32` Target (`<script context="wasm">`):** Compiles numeric/control-flow Rust compute functions (`i32`, `i64`, `f32`, `f64`, recursion, loops) directly to standalone `.wasm` via Zvelte's built-in bytecode emitter (or optional `rustc --target wasm32-unknown-unknown`) with automatic `WebAssembly` JS bindings.
+- 🧩 **Zero-Dep `wasm32` Target (`<script context="wasm">`):** Compiles numeric, linear-memory `&str`/`String`/`Json`, and WASI (`wasi_log`, `wasi_clock_ms`) Rust functions directly to standalone `.wasm` via Zvelte's built-in bytecode emitter (or optional `rustc --target wasm32-unknown-unknown`) with automatic browser `WebAssembly` + WASI Preview 1 bindings.
 - 🛡️ **XSS Hardening & Cache-Busting Assets:** Sanitizes `{@html}` payloads (`__sanitizeHtml`) and `href`/`src`/`action`/`formaction` URLs (`__safeUrl`), alongside optional `[build] asset_hashing = true` content-hashed `app.<8hex>.js` + `.js.map`.
 - 🧩 **Multi-File Components, Props & `<slot />`:** Compose reusable `.zvelte` components (`import Panel from './components/Panel.zvelte'`), Svelte 3/4 `export let` and Svelte 5 `$props()`, two-way `<Card bind:count={parentVar} />` bindings, and default/named `<slot>` composition with fallback content.
 - 🎯 **Component-Scoped CSS & Shared Utilities:** `<style>` rules are automatically isolated per component with deterministic `[data-zv-*]` attributes and `:global(...)` opt-out, while zero-dependency Tailwind CSS & UnoCSS utility/attributify styles remain shared across the component graph.
@@ -91,7 +93,7 @@ is_loading: bool = false
 - ⚙️ **[Configuration Reference](docs/CONFIGURATION.md):** Complete `app.toml` reference.
 - 🛠️ **[CLI Reference Manual](docs/CLI_REFERENCE.md):** `new`, `check`, `build`, `dev`, and `clean`.
 - ⚡ **[Benchmarks](docs/BENCHMARKS.md)** & **[Deep-Optimized Rust vs. Zig Comparison (`v0.2.1`)](comparison.md):** Measured 4-way latency, pure-CPU throughput, binary size, peak RSS, and 31/31 byte-for-byte parity.
-- 🗺️ **[Roadmap](ROADMAP.md)** & **[Changelog](CHANGELOG.md):** What's done (`v0.3.0`), what's remaining (`v0.4.0+` / `v1.0.0`), and release history.
+- 🗺️ **[Roadmap](ROADMAP.md)** & **[Changelog](CHANGELOG.md):** What's done (`v0.4.0`), what's remaining (`v1.0.0`), and release history.
 
 ---
 
@@ -108,6 +110,7 @@ Browse working example applications in [`examples/`](examples/):
 - 🧩 **[07-components-slots](examples/07-components-slots/):** Multi-file `.zvelte` imports, `export let` + `$props()`, two-way `bind:count`, default & named `<slot>`s with fallbacks, scoped CSS (`[data-zv-*]`, `:global(...)`), ECMA-426 v3 source maps, and Python RPC.
 - 🔥 **[08-v020-showcase](examples/08-v020-showcase/):** `{#await}` blocks, `{@html}` + XSS URL hardening, `onMount`/`onDestroy`/`$effect`, `use:action`, `transition:fade`, Python generator SSE streaming, executable `app.wasm` (`wasm32`), and content-hashed `app.<8hex>.js` assets.
 - 🧭 **[09-v030-router-ssr-ws](examples/09-v030-router-ssr-ws/):** Client-side `<Router>`/`<Route path="/posts/[slug]">`/`<Link>`/`navigate()`, 4 pre-rendered multi-page SSR/SSG routes (`dist/posts/rust-core/index.html`, etc.) with scoped `<PostBadge>` child component, bidirectional RFC 6455 WebSocket RPC & live streaming (`<fn>_ws` / `<fn>_ws_stream`), and full token-level JS/CSS/HTML minification with DCE & source maps.
+- 🧠 **[10-v040-wasm-memory](examples/10-v040-wasm-memory/):** Shared WebAssembly linear memory (`__zvelte_alloc`, Section 11 static data), UTF-8 `&str`/`String` & `Json` marshaling (`count_vowels`, `to_uppercase_wasm`, `wrap_json_wasm`), WASI Preview 1 `fd_write` stdout capture (`wasi_log`), and Python RPC parity (`764 B` `app.wasm` built in `3.62 ms`).
 
 ---
 
@@ -122,8 +125,11 @@ cd Zvelte
 
 # 2. Build deep-optimized release binary via Cargo (opt-level = 3, fat LTO, stripped)
 cargo build --release
-# (Or build the smaller 906.7 KB binary with opt-level = "z":)
+# (Or build the smaller 931.1 KB binary with opt-level = "z":)
 # cargo build --profile release-small
+
+# (Or package a pip-installable PEP 427 platform wheel:)
+# python3 scripts/build_wheel.py --binary target/release/zvelte --out-dir dist/wheels
 
 # 3. Copy or link to your PATH
 cp target/release/zvelte ~/.local/bin/
@@ -247,7 +253,7 @@ flowchart TD
 
 ## 🧪 Testing
 
-Run the full Rust compiler, router, SSR/SSG, WebSocket, minifier, WASM, Tailwind/UnoCSS, and live DevServer test suite (**46 tests**):
+Run the full Rust compiler, router, SSR/SSG, WebSocket, minifier, live WASM 1.0 VM, PEP 427 wheel, Tailwind/UnoCSS, and live DevServer test suite (**50 tests**):
 
 ```bash
 cargo test -- --test-threads=1
