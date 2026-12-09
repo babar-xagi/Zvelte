@@ -1,7 +1,7 @@
 # 🗺️ Zvelte Technical Roadmap
 
-> Official technical roadmap for **Zvelte** — a **Svelte-inspired Python reactive web framework powered by a zero-dependency Zig compiler & runtime engine**.
-> Our goal: give Python developers the ergonomic reactive authoring experience of Svelte (`.zvelte` SFCs, `$:` derived state, scoped DOM updates, Tailwind & UnoCSS, native Python/WASM integration) with a single tiny native binary.
+> Official technical roadmap for **Zvelte** — a **Svelte-inspired Python reactive web framework powered by a deep-optimized, zero-dependency Rust (`edition = "2024"`) compiler & runtime engine**.
+> Our goal: give Python developers the ergonomic reactive authoring experience of Svelte (`.zvelte` SFCs, `$:` derived state, scoped DOM updates, Tailwind & UnoCSS, native Python/WASM integration) with a single blazing-fast native binary.
 
 ---
 
@@ -19,16 +19,17 @@
 | **`v0.0.8`** | Built-In Zero-Node UnoCSS Engine, Attributify Mode, Nested Variant Groups, Shortcuts & `--at-apply` | **✅ Released** |
 | **`v0.0.9`** | Svelte-Parity Reactivity (`$:`, Client `<script>`, `on:event\|modifiers`, `{:else if}`, `{#each item, idx}`, Python `async def`, `await` RPC, `minify`) | **✅ Released** |
 | **`v0.1.0`** | Component Imports (`import`), Props & `<slot />`, Component-Scoped CSS & Source Maps | **✅ Released** |
-| **`v0.2.0`** | Deep-Optimized **Zig (`0.17.1`)** Rewrite + `{@html}`, `{#await}`, Lifecycle Hooks (`onMount`), `transition:*`, Python SSE Streaming & `wasm32` Target | **✅ Released** |
+| **`v0.2.0`** | Deep-Optimized Zig (`0.17.1`) Evaluation + `{@html}`, `{#await}`, Lifecycle Hooks (`onMount`), `transition:*`, Python SSE Streaming & `wasm32` Target | **✅ Released** |
+| **`v0.2.1`** | **Deep-Optimized Rust (`edition = "2024"`, `std`-only) Core Rewrite** (`FxHash`, Zero-Copy Parser, Zero-Clone Graph/CSS, Disk-First WASM, `opt-level = 3` + `release-small`) & Zig Removal | **✅ Released** |
 | **`v0.3.0`** | Client-Side Router (`navigate()`, `[slug]`), SSR/SSG Pre-Rendering, WebSocket RPC & Prebuilt/PyPI Distribution | **🎯 Next** |
 
 ---
 
 ## ✅ What We Have Done
 
-### 1. ⚡ Zero-Dependency Zig Core Compiler & CLI (`v0.2.0`)
-- [x] Full zero-dependency **Zig (`0.17.1`)** `std`-only engine (`588.0 KB` `ReleaseSmall` stripped binary, `1,144.8 KB` `ReleaseFast` stripped binary, replacing the previous Rust compiler implementation cleanly).
-- [x] Deep optimizations: single-threaded page arena allocator (`ArenaAllocator`), compile-time `std.StaticStringMap` LUTs, hoisted per-component lookup hash maps, stack `bufPrint` JS emission, disk-first `wasm32` sysroot discovery, and CSS directive fast paths (**2.52x** faster builds across all 8 examples and **64–96%** lower peak RSS vs. the previous Rust binary).
+### 1. 🦀 Deep-Optimized Zero-Dependency Rust Core Compiler & CLI (`v0.2.1`)
+- [x] Full zero-dependency **Rust (`edition = "2024"`, `std`-only)** engine (`1,018.7 KB` `release` `opt-level = 3` fat-LTO stripped binary — smaller than Zig `ReleaseFast` — plus `818.3 KB` `release-small` `opt-level = "z"` binary, replacing the Zig implementation cleanly).
+- [x] Deep systems optimizations ([`src/fast_hash.rs`](src/fast_hash.rs), [`src/source/parser.rs`](src/source/parser.rs), [`src/compiler/js_codegen.rs`](src/compiler/js_codegen.rs), [`src/compiler/unocss.rs`](src/compiler/unocss.rs), [`src/compiler/wasm_compiler.rs`](src/compiler/wasm_compiler.rs)): word-chunked `FxHasher`, compile-time ASCII LUTs, zero-heap `StackVar`, `&[u8]` zero-copy SFC parsing, zero-clone semantic/CSS passes, O(1) Tailwind/UnoCSS dispatch, hoisted per-component lookup maps, direct-write JS emission, and disk-first `rustc`/`wasm32` sysroot discovery (**3.12× faster** builds than legacy Rust, **1.25×–1.56× faster** pure compile CPU than Zig `ReleaseFast`, and **41/41 passing tests**).
 - [x] CLI workflow: `zvelte new`, `check`, `build`, `dev`, `clean`, `--version`, `--help`.
 - [x] Deterministic **Two-File Contract**: `zvelte new <app>` creates strictly `app.toml` and `app.zvelte` cleanly.
 - [x] Custom `[build] output`, `[build] cache`, `[build] minify = true`, `[build] source_maps = true`, `[build] asset_hashing = true`, and `[python] executable` wiring.
@@ -60,13 +61,13 @@
 - [x] Full built-in UnoCSS engine (boolean & grouped Attributify `[attr]` / `[attr~="val"]`, nested `variant:(...)` expansion across CSS and DOM `setAttribute`, TOML `[unocss.shortcuts]`, preset shorthands, `--at-apply:`, `@screen`, `theme()`, and `un-` / `p-6!`).
 - [x] Zero CSS overhead when styling utilities are not used and not explicitly enabled.
 
-### 6. 🔥 Rich Svelte Directives, XSS Hardening, Python SSE & `wasm32` (`v0.2.0`)
+### 6. 🔥 Rich Svelte Directives, XSS Hardening, Python SSE & `wasm32` (`v0.2.0`+)
 - [x] **Async Control & Sanitized Raw HTML:** `{#await expr}...{:then v}...{:catch e}{/await}` (including shorthand `{#await expr then v}`) with stale-promise cancellation tokens, plus `{@html expr}` with automatic `__sanitizeHtml(...)` filtering.
 - [x] **Lifecycle Hooks & Statement Effects:** `onMount(() => ...)` (with teardown return cleanup), `onDestroy(() => ...)`, `import { ... } from 'zvelte'`, and `$: { ... }` / `$effect(...)` scoped side effects.
 - [x] **Element Actions & Built-In Transitions:** `use:action[={param}]` (`update` + `destroy` hooks) and `transition:fade` / `fly` / `scale` / `slide` (`in:*` / `out:*` / WAAPI + CSS fallback).
 - [x] **XSS URL Guarding & Content Hashing:** Compile-time and runtime `__safeUrl` sanitization blocking `javascript:` / `vbscript:` / `data:text/html` on `href`/`src`/`action`/`formaction`, plus `[build] asset_hashing = true` emitting `app.<8hex>.js` + `.js.map`.
 - [x] **Python Streaming RPC (SSE):** Chunk-flushed Server-Sent Events (`POST /api/rpc/stream`) streaming sync/async Python generators (`yield`) directly to client `<fn>_stream(...)` callbacks.
-- [x] **`wasm32` Target:** `<script lang="rust" context="wasm">` and `renderer = "wasm"` compiled via Zvelte's built-in zero-dependency `.wasm` bytecode emitter ([`src/compiler/wasm_compiler.zig`](src/compiler/wasm_compiler.zig)) or optional `rustc --target wasm32-unknown-unknown` with `WebAssembly` JS bindings and `/app.wasm` dev serving.
+- [x] **`wasm32` Target:** `<script lang="rust" context="wasm">` and `renderer = "wasm"` compiled via Zvelte's built-in zero-dependency `.wasm` bytecode emitter ([`src/compiler/wasm_compiler.rs`](src/compiler/wasm_compiler.rs)) or optional `rustc --target wasm32-unknown-unknown` with `WebAssembly` JS bindings and `/app.wasm` dev serving.
 
 ---
 
@@ -79,4 +80,4 @@
 
 ### Priority 2 — Ecosystem & Packaging (`v0.3.0+` -> `v1.0.0`)
 - [ ] **Rich Wasmtime/WASI & Native Memory Bindings:** Extend `context="wasm"` with shared linear-memory string/JSON marshaling alongside numeric exports.
-- [ ] **Dev Worker Graceful Shutdown & Distribution:** Clean OS signal handling (`Ctrl-C` / `SIGTERM` on Windows/Unix) + prebuilt GitHub release binaries & `pip install zvelte`.
+- [ ] **Static Musl Release Builds & Distribution:** Ship static `x86_64-unknown-linux-musl` + Windows/macOS GitHub release binaries & `pip install zvelte` packaging (bringing cold startup to sub-millisecond static-binary speed!).

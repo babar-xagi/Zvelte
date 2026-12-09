@@ -1,14 +1,15 @@
 # 🚀 Getting Started with Zvelte
 
-> Step-by-step guide to building and installing the Zig-powered **Zvelte** compiler and creating your first **Python + Svelte** reactive web application.
+> Step-by-step guide to building and installing the deep-optimized Rust-powered **Zvelte** compiler and creating your first **Python + Svelte** reactive web application.
 
 ---
 
 ## 📋 Prerequisites
 
-1. **Zig Compiler (`0.17.1+`):** Needed to compile the `zvelte` CLI binary from source (`std`-only, zero external package dependencies).
+1. **Rust Toolchain (`1.85+`, Edition 2024):** Needed to compile the `zvelte` CLI binary from source (`std`-only, zero external crate dependencies).
    ```bash
-   zig version
+   rustc --version
+   cargo --version
    ```
 2. **Python `3.10+`:** Powers `<script lang="python">` server workers via CPython JSON-RPC and SSE streaming.
    ```bash
@@ -23,24 +24,24 @@
 
 ## 🛠️ Step 1: Build & Install Zvelte
 
-Clone the repository and compile the zero-dependency Zig release binary (`1.12 MB` `ReleaseFast` or `588.0 KB` `ReleaseSmall`, including built-in Tailwind CSS & UnoCSS compilers, multi-file component bundler, source maps, Python SSE streaming & `wasm32` emitter):
+Clone the repository and compile the zero-dependency Rust release binary (`1,018.7 KB` `release` with `opt-level = 3` fat LTO, or `818.3 KB` `release-small` with `opt-level = "z"`, including built-in Tailwind CSS & UnoCSS compilers, multi-file component bundler, source maps, Python SSE streaming & `wasm32` emitter):
 
 ```bash
 # 1. Clone the repository
 git clone git@github.com:babar-xagi/Zvelte.git
 cd Zvelte
 
-# 2. Run compiler unit tests
-zig build test --summary all
+# 2. Run the full compiler & integration test suite (41 tests)
+cargo test -- --test-threads=1
 
-# 3. Build optimized release binary (ReleaseFast or ReleaseSmall)
-zig build -Doptimize=ReleaseFast -Dstrip=true
-# Optional ultra-small 588 KB binary:
-# zig build -Doptimize=ReleaseSmall -Dstrip=true
+# 3. Build deep-optimized release binary (opt-level = 3, fat LTO, stripped)
+cargo build --release
+# Optional size-optimized 818 KB binary:
+# cargo build --profile release-small
 
 # 4. Install to your local user bin directory
 mkdir -p ~/.local/bin
-cp zig-out/bin/zvelte ~/.local/bin/
+cp target/release/zvelte ~/.local/bin/
 
 # 5. Verify installation
 zvelte --version
@@ -48,7 +49,7 @@ zvelte --version
 
 Expected output:
 ```text
-zvelte version 0.2.0
+zvelte version 0.2.1
 ```
 
 ---
