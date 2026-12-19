@@ -7,3 +7,9 @@ scripts/** linguist-documentation=true
 
 # Rust embeds these files verbatim into generated application scripts.
 src/compiler/runtime/*.js text eol=lf
+
+# Zig embeds these runtime and worker fragments verbatim.
+zigsrc/src/compiler/*.js text eol=lf
+zigsrc/src/compiler/runtime/*.js text eol=lf
+zigsrc/src/compiler/worker_*.py text eol=lf
+zigsrc/src/compiler/*.fmt text eol=lf

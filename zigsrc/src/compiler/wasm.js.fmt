@@ -1,0 +1,122 @@
+  // Zvelte v0.4.0 WebAssembly (wasm32) Runtime + Linear Memory String/JSON + WASI Shim
+  const __wasm_b64 = "{s}";
+  let __wasm_exports = null;
+  const __wasm_enc = typeof TextEncoder !== "undefined" ? new TextEncoder() : null;
+  const __wasm_dec = typeof TextDecoder !== "undefined" ? new TextDecoder("utf-8") : null;
+  const __zvelte_wasi_stdout = [];
+  window.__zvelte_wasi_stdout = __zvelte_wasi_stdout;
+  function __wasm_mem_u8() {{
+    return (__wasm_exports && __wasm_exports.memory) ? new Uint8Array(__wasm_exports.memory.buffer) : null;
+  }}
+  function __wasm_mem_dv() {{
+    return (__wasm_exports && __wasm_exports.memory) ? new DataView(__wasm_exports.memory.buffer) : null;
+  }}
+  function __wasm_write_str(str) {{
+    const s = str == null ? "" : String(str);
+    const bytes = __wasm_enc ? __wasm_enc.encode(s) : new Uint8Array(Array.from(s, function(c) {{ return c.charCodeAt(0) & 255; }}));
+    if (!__wasm_exports || typeof __wasm_exports.__zvelte_alloc !== "function") return [0, 0];
+    const ptr = __wasm_exports.__zvelte_alloc(bytes.length);
+    const mem = __wasm_mem_u8();
+    if (mem && bytes.length > 0) mem.set(bytes, ptr);
+    return [ptr, bytes.length];
+  }}
+  function __wasm_read_str(ptr, len) {{
+    const mem = __wasm_mem_u8();
+    if (!mem || len <= 0) return "";
+    const slice = mem.subarray(ptr >>> 0, (ptr >>> 0) + (len >>> 0));
+    if (__wasm_dec) return __wasm_dec.decode(slice);
+    let r = "";
+    for (let i = 0; i < slice.length; i++) r += String.fromCharCode(slice[i]);
+    return r;
+  }}
+  function __wasm_unpack_str(packed) {{
+    const bi = typeof packed === "bigint" ? packed : BigInt(packed || 0);
+    const ptr = Number((bi >> 32n) & 0xffffffffn);
+    const len = Number(bi & 0xffffffffn);
+    return __wasm_read_str(ptr, len);
+  }}
+  function __wasm_write_json(val) {{
+    return __wasm_write_str(typeof val === "string" ? val : JSON.stringify(val == null ? null : val));
+  }}
+  function __wasm_unpack_json(packed) {{
+    const txt = __wasm_unpack_str(packed);
+    if (!txt) return null;
+    try {{ return JSON.parse(txt); }} catch (_) {{ return txt; }}
+  }}
+  const __wasm_imports = {{
+    wasi_snapshot_preview1: {{
+      fd_write: function(fd, iovs, iovs_len, nwritten) {{
+        const dv = __wasm_mem_dv();
+        const mem = __wasm_mem_u8();
+        if (!dv || !mem) return 0;
+        let total = 0;
+        let text = "";
+        for (let i = 0; i < iovs_len; i++) {{
+          const base = (iovs >>> 0) + i * 8;
+          const p = dv.getUint32(base, true);
+          const l = dv.getUint32(base + 4, true);
+          text += __wasm_read_str(p, l);
+          total += l;
+        }}
+        dv.setUint32(nwritten >>> 0, total, true);
+        if (text) {{
+          __zvelte_wasi_stdout.push(text);
+          if (fd === 2 && typeof console !== "undefined") console.error("[WASI stderr]", text);
+          else if (typeof console !== "undefined") console.log("[WASI stdout]", text);
+        }}
+        return 0;
+      }},
+      clock_time_get: function(_id, _prec, out_ptr) {{
+        const dv = __wasm_mem_dv();
+        if (dv && typeof dv.setBigUint64 === "function") {{
+          dv.setBigUint64(out_ptr >>> 0, BigInt(Date.now()) * 1000000n, true);
+        }}
+        return 0;
+      }},
+      random_get: function(buf, buf_len) {{
+        const mem = __wasm_mem_u8();
+        if (!mem) return 0;
+        const view = mem.subarray(buf >>> 0, (buf >>> 0) + (buf_len >>> 0));
+        if (typeof crypto !== "undefined" && typeof crypto.getRandomValues === "function") crypto.getRandomValues(view);
+        else for (let i = 0; i < view.length; i++) view[i] = (Math.random() * 256) | 0;
+        return 0;
+      }},
+      proc_exit: function(code) {{ throw new Error("WASI proc_exit(" + code + ")"); }},
+      environ_sizes_get: function(c, s) {{ const dv = __wasm_mem_dv(); if (dv) {{ dv.setUint32(c >>> 0, 0, true); dv.setUint32(s >>> 0, 0, true); }} return 0; }},
+      environ_get: function() {{ return 0; }},
+      args_sizes_get: function(c, s) {{ const dv = __wasm_mem_dv(); if (dv) {{ dv.setUint32(c >>> 0, 0, true); dv.setUint32(s >>> 0, 0, true); }} return 0; }},
+      args_get: function() {{ return 0; }}
+    }}
+  }};
+  function __decodeWasmB64(b) {{
+    if (typeof Uint8Array === "undefined") return new Uint8Array(0);
+    if (typeof atob === "function") {{
+      const bin = atob(b);
+      const arr = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+      return arr;
+    }}
+    if (typeof Buffer !== "undefined") return new Uint8Array(Buffer.from(b, "base64"));
+    return new Uint8Array(0);
+  }}
+  (function __initZvelteWasm() {{
+    if (typeof WebAssembly === "undefined") return;
+    const bytes = __decodeWasmB64(__wasm_b64);
+    try {{
+      const mod = new WebAssembly.Module(bytes);
+      __wasm_exports = new WebAssembly.Instance(mod, __wasm_imports).exports;
+    }} catch (_) {{
+      const prom = (typeof fetch === "function" && typeof WebAssembly.instantiateStreaming === "function")
+        ? WebAssembly.instantiateStreaming(fetch("{s}"), __wasm_imports).catch(function() {{ return WebAssembly.instantiate(bytes, __wasm_imports); }})
+        : WebAssembly.instantiate(bytes, __wasm_imports);
+      prom.then(function(res) {{
+        __wasm_exports = (res.instance ? res.instance : res).exports;
+        if (typeof update === "function") update();
+      }}).catch(function(err) {{ console.error("[Zvelte WASM Error]", err); }});
+    }}
+  }})();
+  window.__zvelte_wasm = function() {{ return __wasm_exports; }};
+  window.__zvelte_wasm_memory = function() {{ return __wasm_exports ? __wasm_exports.memory : null; }};
+  window.__zvelte_wasm_write_str = __wasm_write_str;
+  window.__zvelte_wasm_read_str = __wasm_read_str;
+  window.__zvelte_wasm_unpack_str = __wasm_unpack_str;
