@@ -49,7 +49,7 @@ Attributes on `<script>` are optional and default sensibly:
 ### Safe Automatic State Extraction
 Top-level literal assignments in `<script lang="python">` (e.g., `name = "Babar"`, `count = 0`, `flag = True`, `items = ["a", "b"]`) automatically become client reactive state.
 
-Runtime server expressions (e.g., `GEMINI_KEY = os.getenv("GEMINI_API_KEY", "")` or `db = connect(...)`) are intentionally **skipped** from client state extraction so server secrets and Python APIs never leak into browser `app.js`.
+The extractor skips nonliteral expressions such as `os.getenv("API_KEY")`. Keep credentials in environment variables. Never hardcode secrets as top-level literals. Source maps can include the original server script, so keep them private or disable them for public builds.
 
 ### Python RPC, SSE Streaming & Bidirectional WebSocket RPC (`v0.3.0+`)
 Top-level `def fn(...)` / `async def fn(...)` declarations in `<script lang="python">` automatically expose four browser helpers:
@@ -165,6 +165,10 @@ Supported events include `click`, `input`, `change`, `submit`, `keydown`, `keyup
 {/each}
 ```
 
+Use a unique, stable key such as `todo.id` when an input, action or child component should stay with a record. A changed position updates `idx`. An object with the same key can supply new values without replacing its row. Duplicate keys are invalid. Without a key, DOM state stays with the position.
+
+The [first-app walkthrough](GETTING_STARTED.md) includes a runnable example. Type into an input and reverse the list to see the difference.
+
 ### Two-Way Form Bindings (`bind:value` / `bind:checked`)
 ```html
 <input type="text" bind:value={user_name} />
@@ -217,7 +221,7 @@ Zero-overhead client routing is automatically emitted whenever `<Router>`, `<Rou
 ```
 - Supports static segments, dynamic `[slug]` / `:slug` params (URL percent-decoded), `[...rest]` catch-all segments, and `*` fallback routes.
 - `<Router>` renders exclusively the first matching `<Route>` and caches matched route keys so unrelated reactive state updates never thrash route DOM or input focus.
-- Works identically during build-time SSR / multi-page SSG pre-rendering (`[build] ssr = true` & `[routing] prerender = [...]`).
+- With `[build] ssr = true` or a nonempty `[routing] prerender` list, the compiler generates initial HTML at build time. Hydration reuses compatible nodes. The evaluator supports a subset of browser expressions and renders the pending branch of `{#await}`.
 
 ---
 

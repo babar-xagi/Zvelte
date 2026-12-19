@@ -1,114 +1,145 @@
-# 🚀 Getting Started with Zvelte
+# 🚀 Your first Zvelte app
 
-> Step-by-step guide to building and installing the deep-optimized Rust-powered **Zvelte** compiler and creating your first **Python + Svelte** reactive web application.
+[Home](../README.md) · [CLI commands](CLI_REFERENCE.md) · [Configuration](CONFIGURATION.md) · [Windows PowerShell](WINDOWS_SETUP.md)
 
----
+This walkthrough starts with a working project, calls Python from a button, then builds a browser-only example for static preview. The commands use Bash on Linux, WSL Ubuntu or macOS.
 
-## 📋 Prerequisites
+## 🧰 1. Check your tools
 
-1. **Rust Toolchain (`1.85+`, Edition 2024):** Needed to compile the `zvelte` CLI binary from source (`std`-only, zero external crate dependencies).
-   ```bash
-   rustc --version
-   cargo --version
-   ```
-2. **Python `3.10+`:** Powers `<script lang="python">` server workers via CPython JSON-RPC and SSE streaming.
-   ```bash
-   python3 --version
-   ```
-3. **Supported Operating Systems:**
-   - Linux (Ubuntu 22.04+, Debian, Fedora, Arch) & WSL2
-   - Windows 10 / 11 (see [Windows Setup Guide](WINDOWS_SETUP.md))
-   - macOS (Apple Silicon & Intel)
-
----
-
-## 🛠️ Step 1: Build & Install Zvelte
-
-Clone the repository and compile the zero-dependency Rust release binary (`1,203.6 KB` `release` with `opt-level = 3` fat LTO, or `931.1 KB` `release-small` with `opt-level = "z"`, including built-in Tailwind CSS & UnoCSS compilers, multi-file component bundler, Client Router, SSR/SSG pre-renderer, RFC 6455 WebSocket RPC, token-level minifier, source maps & linear-memory `wasm32`/WASI emitter):
+Use a current stable Rust toolchain with the 2024 edition, Cargo, Git and Python 3.10 or newer. Inside WSL, run the checks in your Ubuntu shell. A Windows-only Python or Rust installation might not be available there.
 
 ```bash
-# 1. Clone the repository
-git clone git@github.com:babar-xagi/Zvelte.git
+git --version
+rustc --version
+cargo --version
+python3 --version
+```
+
+The core compiler uses the Rust standard library. The built-in app workflow requires no Node.js installation. Node and npm are used by the separate [benchmark suite](../benchmark/README.md).
+
+## 🦀 2. Build the CLI
+
+If you have already cloned the repository, start in its root and skip the first two commands.
+
+```bash
+git clone https://github.com/babar-xagi/Zvelte.git
 cd Zvelte
-
-# 2. Run the full compiler & integration test suite (50 tests)
-cargo test -- --test-threads=1
-
-# 3. Build deep-optimized release binary (opt-level = 3, fat LTO, stripped)
-cargo build --release
-# Optional size-optimized 931.1 KB binary:
-# cargo build --profile release-small
-# Optional static musl binary (requires x86_64-unknown-linux-musl + musl-tools):
-# ./scripts/build_release_artifacts.sh x86_64-unknown-linux-musl release
-
-# 4. Install to your local user bin directory (or package a PEP 427 Python wheel)
-mkdir -p ~/.local/bin
-cp target/release/zvelte ~/.local/bin/
-# Or build a pip-installable platform wheel:
-# python3 scripts/build_wheel.py --binary target/release/zvelte --out-dir dist/wheels
-# pip install dist/wheels/zvelte-0.4.0-*.whl
-
-# 5. Verify installation
+cargo build --locked --release
+export PATH="$PWD/target/release:$PATH"
 zvelte --version
 ```
 
-Expected output:
-```text
-zvelte version 0.4.0
-```
+Expect `zvelte version 0.4.0`. The current checkout also includes [unreleased improvements](../CHANGELOG.md#unreleased). To install a persistent copy, run `cargo install --locked --path .` from the repository root and ensure Cargo's bin directory is on your PATH.
 
----
+**Quick check** · Run `zvelte dev examples/01-counter`. Open the URL from the terminal, increment the counter, then press **Ctrl+C** in the terminal. This app runs entirely in the browser.
 
-## 📦 Step 2: Create Your First Project
+## 📦 3. Create and run a project
+
+Start in the repository root. Moving to its parent keeps your new app outside the framework checkout.
 
 ```bash
+cd ..
 zvelte new my-app
 cd my-app
-```
-
-Output:
-```text
-✔ Created Zvelte project my-app
-  ├── app.toml
-  └── app.zvelte
-
-Next steps:
-  cd my-app
-  zvelte dev
-```
-
-Your project directory contains **strictly two files**:
-- `app.toml`: Project settings (`mode = "python"`, port, hot reload, build output).
-- `app.zvelte`: Single-file component with `<script lang="python">`, reactive markup, and CSS.
-
----
-
-## 💻 Step 3: Start the Live Development Server
-
-```bash
+zvelte check
 zvelte dev
 ```
 
-Output:
-```text
-  ✔ Python server worker supervisor online
+Open [http://127.0.0.1:3000/](http://127.0.0.1:3000/) or the address the CLI prints. A busy port can change the address. Click the counter and check that the displayed square follows it. The app uses two source files.
 
-  ✔ Zvelte dev server running at http://127.0.0.1:3000/
+| File | What to edit |
+| --- | --- |
+| `app.toml` | Project entry, Python executable, host, port and output options |
+| `app.zvelte` | Server functions, initial values, markup, event handlers and styles |
+
+Keep the server running while editing. A successful save rebuilds the app, restarts the worker if needed and reloads the page. A full reload can reset unsaved form data.
+
+## 🐍 4. Call Python from a button
+
+In the new tutorial app, replace `app.zvelte` with this small example.
+
+```html
+<script lang="python">
+count = 2
+result = 0
+
+def square(n):
+    return int(n) ** 2
+</script>
+
+<button click={count++}>Count {count}</button>
+<button click={result = square(count)}>Square on server</button>
+<p>Result {result}</p>
 ```
 
-Open [http://127.0.0.1:3000/](http://127.0.0.1:3000/) in your browser. Edit `app.zvelte` or `app.toml` and save — Zvelte automatically recompiles, restarts the Python worker, and refreshes your browser tab!
+1. Click **Count** once. The client changes `2` to `3` without calling Python.
+2. Click **Square on server**. A generated helper sends a request to `POST /api/rpc`. The worker calls `square(3)` and the page shows **Result 9**.
+3. Open the browser's Network tab to inspect the response. Try another value.
 
----
+Literal assignments can become browser state. Keep secrets in server environment variables and validate function arguments. Treat helpers exposed over RPC as server endpoints.
 
-## 🧪 Step 4: Validate & Build for Production
+## 🧩 5. Add a reorderable list
+
+Append this separate client script and markup below the result. Save, type a note into the first input and select **Reverse**. The note should follow its original row.
+
+```html
+<script>
+let tasks = [{id: 1, title: "Review"}, {id: 2, title: "Ship"}];
+function reverseTasks() { tasks = tasks.slice().reverse(); }
+</script>
+
+<button click={reverseTasks}>Reverse</button>
+{#each tasks as task (task.id)}
+  <label>{task.title} <input></label>
+{/each}
+```
+
+The key identifies a task across positions. Use a unique ID that stays with that task. Without a key, Zvelte reuses rows by position. See [list syntax and bindings](COMPONENT_FORMAT.md).
+
+## 📦 6. Build and inspect output
+
+Stop the server with **Ctrl+C**. In the existing `[build]` section of `app.toml`, change the matching keys and add missing keys. Keep the other settings.
+
+```toml
+[build]
+output = "dist"
+minify = true
+asset_hashing = true
+source_maps = false
+ssr = true
+```
 
 ```bash
-# Validate syntax and state references
 zvelte check
-
-# Compile production assets to dist/
 zvelte build
-
-# Clean generated dist/ and .zvelte/ artifacts cleanly
-zvelte clean
+ls -la dist
 ```
+
+The HTML contains prerendered markup. The hashed JavaScript file attaches listeners to matching nodes when the page starts. Incompatible markup may be replaced. Python calls still require a running backend. The [router example](../examples/09-v030-router-ssr-ws/app.toml) shows how to generate additional pages.
+
+> [!WARNING]
+> Keep `worker.py`, native source and libraries on the server. Source maps can include entire components. Turning maps off does not remove old files from a previous output directory. Publish only reviewed browser assets from a fresh build.
+
+### 🌐 Preview a static app
+
+Return to the **framework repository root** for this separate example. The counter has no server calls.
+
+```bash
+zvelte build examples/01-counter
+python3 -m http.server 8080 --bind 127.0.0.1 --directory examples/01-counter/dist
+```
+
+Visit [http://127.0.0.1:8080/](http://127.0.0.1:8080/) and click the counter. Stop the preview with **Ctrl+C**. This local preview does not implement RPC. For the tutorial's Python app, use `zvelte dev` locally. A production host and worker pool are [planned](../ROADMAP.md).
+
+## 🛠️ Troubleshooting
+
+| Symptom | What to check |
+| --- | --- |
+| `zvelte: command not found` | Repeat the PATH export from the repository root in this shell, or run `./target/release/zvelte --version` there. |
+| `failed to read app.toml` | Run inside an app directory or supply a directory such as `zvelte check examples/03-python-api` from the repository root. |
+| Worker fails to start | Run `python3 --version`. Check `[python] executable` and install application dependencies in the same Python environment. |
+| A button cannot reach Python | Use the dev server URL and inspect the terminal and Network tab. Static previews cannot answer `/api/rpc`. |
+| An edit reloads the page | This is the current reload behavior. Check the terminal for compile errors if changes do not appear. |
+| `check` passes but JavaScript fails | Inspect the browser console. The template checker does not cover all embedded JavaScript errors. |
+
+Only run `zvelte clean` after reviewing the configured output and cache paths. It deletes those directories recursively. [Review the cleanup rules](CLI_REFERENCE.md#cleanup) before using custom paths.

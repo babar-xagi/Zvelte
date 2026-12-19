@@ -1,0 +1,50 @@
+# 🧪 Zvelte verification report
+
+[Project overview](../summary.md) · [Compiler and runtime](../src/summary.md) · [Examples](../examples/summary.md)
+
+**All 53 Rust tests passed** on Linux x86-64 for [fb4a512](https://github.com/babar-xagi/Zvelte/commit/fb4a512). The local toolchain was Rust 1.100.1 and Python 3.15.2. Node.js 26.15.0 was used for additional checks on generated files.
+
+## 🔁 Repeat the main checks
+
+Run from the repository root with `python3` and `rustc` available.
+
+```bash
+cargo test --locked --offline -- --test-threads=1
+cargo build --locked --offline --release
+./target/release/zvelte --version
+PYTHONPATH=python python3 -m zvelte --version
+```
+
+Both version commands returned `zvelte version 0.4.0`. The suite requires local loopback access even when Cargo runs offline.
+
+## ✅ Automated coverage
+
+| Suite | Passed | What it exercises |
+| --- | ---: | --- |
+| [Library tests](../src/lib.rs) | 2 | Mixed Python/Rust parsing and analysis, JavaScript defaults and extracted state |
+| [Integration tests](comprehensive_tests.rs) | 48 | Configuration, parsing, validation, scaffolding, builds, cleanup, CSS, components, rendering, server protocols, native code, WebAssembly and wheel packaging |
+| [Runtime generation tests](runtime_tests.rs) | 3 | Each-key parsing and validation, optional generated helpers and prerendered whitespace |
+
+The integration suite copies the ten apps into temporary directories before checking and building them. Several tests start real Python workers and local HTTP or WebSocket servers. Others inspect generated files, execute WASM instructions in a test interpreter, or verify wheel contents, checksums and launcher behavior.
+
+## 🌐 Additional release checks
+
+The [getting-started guide](../docs/GETTING_STARTED.md) was exercised in temporary projects on WSL Ubuntu. Chromium verified the starter counter, Python square result, keyed input reorder and example 03 factorial. A static HTTP preview served the counter build. The runtime checks also passed 100 repeatable list edits in each of four SSR and minification combinations.
+
+The earlier release checks below used temporary projects. The [current release checks](../benchmark/checks/integration.py) also exercise direct string forwarding in WASM, memory growth, C strings, WebSockets, streaming RPC, fallback routes and child-file reloads. The [Chromium tests](../benchmark/checks/runtime.mjs) exercise reuse, focus, actions, item replacement, mutation, slots and input edits before startup, with SSR and minification independently enabled or disabled.
+
+| Check | Observed result |
+| --- | --- |
+| Release CLI | All ten examples passed `check` and `build`. Every root HTML file referenced its generated JavaScript bundle. |
+| JavaScript and Python syntax | `node --check` accepted all ten bundles. Python compiled all eight generated workers. |
+| Source maps | Every example emitted a map. The embedded component text matched the corresponding source files, including server code. |
+| WebAssembly | Node instantiated both modules from examples 08 and 10. Each returned `55` for `fib_wasm(10)`. |
+| Python RPC | Example 03's worker returned `5! = 120` for `compute_factorial(5)` over standard input and output. |
+| Native Rust | A temporary Rust-mode app built `libnative.so`. Its Python worker returned `11` from the exported `add(4, 7)` function. |
+
+## 🔎 Limits and follow-up
+
+- Live chatbot provider requests, publishing and non-Linux targets were outside this run. The [CI workflow](../.github/workflows/ci.yml) defines jobs for Linux, macOS and Windows.
+- [Native compilation errors](../src/compiler/codegen.rs) can produce a warning while the overall build succeeds. Verify the library and exercise an exported function when an app depends on native code.
+- The [configuration parser](../src/config/toml_parser.rs) accepts some options that currently have no effect on execution. For example, `dev.open_browser` is stored but the server does not open a browser, and `app.strict` does not switch off semantic checks.
+- This checkout has no standalone `LICENSE` file. Both [Cargo](../Cargo.toml) and [Python package metadata](../pyproject.toml) specify MIT. The [wheel builder](../scripts/build_wheel.py) includes a license file only when present.

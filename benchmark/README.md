@@ -1,10 +1,10 @@
-# Zvelte vs official Svelte
+# 📊 Rust Zvelte vs official Svelte
 
 [Implementation notes](#implementation-notes) · [Previous Rust run](baseline/summary.csv) · [Browser checks](checks/runtime.mjs)
 
 Open **[index.html](index.html)** directly in a browser. It is a self-contained report with inline [CSS](report.css), paired charts, sample ranges and an offline CSV download. [REPORT.md](REPORT.md) has the same measurements in Markdown. [METHOD.md](METHOD.md) documents the workloads and limitations.
 
-## Reproduce on Linux or WSL2
+## 🔁 Reproduce on Linux or WSL2
 
 Run from this directory. The recorded environment is in [data/environment.json](data/environment.json). The harness uses Python 3.11+, Cargo and rustc for Rust 2024, Node and npm, GNU `/usr/bin/time` and Playwright Chromium. The compiler binary is built from this working tree. Keep ports 4181 through 4184 free.
 
@@ -23,7 +23,7 @@ mkdir -p .libs
 
 The local launcher checks `.browsers/` and `.libs/usr/lib/x86_64-linux-gnu/` automatically. Use a fresh copy for a new run if you want to preserve the original results. The full run overwrites `data/` measurements and the generated reports. The interpretive text concerns the recorded comparison. Review the conclusions again after changing hardware, versions or fixtures.
 
-## Inspect or regenerate
+## 🔍 Inspect or regenerate
 
 - `npm run prepare:apps` writes both app sets to `.work/{zvelte,svelte}/` from [fixtures.mjs](fixtures.mjs). These are generated files. Run this before editing or testing individual fixtures.
 - [run.py](run.py) builds the Rust release executable, generates apps, times CLI tools, inventories output and invokes [warm.rs](warm.rs) and [warm.mjs](warm.mjs).
@@ -36,7 +36,7 @@ Run `node verify.mjs` to check the offline report, local links, both chart views
 
 ## Implementation notes
 
-The measurements cover the local Rust working tree. The baseline uses the earlier unmodified Rust checkout. The [source and executable fingerprints](data/environment.json) identify exactly what was timed.
+The measurements cover the Rust source committed as [fb4a512](https://github.com/babar-xagi/Zvelte/commit/fb4a512). The baseline uses the earlier unmodified Rust checkout. The [source and executable fingerprints](data/environment.json) identify exactly what was timed.
 
 - **Compiler**. The Rust build already parsed its config once and wrote generated fragments into a growing string. The compiler now passes the same output and mapping buffers through child factories and omits mapping work when disabled. Child components share generated runtime functions. The minifier reuses scratch storage and prerendering reuses its output string across routes. These are Rust buffer and ownership changes. There is no process-wide arena or cache of previous compilations.
 - **WASM**. The compiler emits bulk-memory copy and can forward a string or JSON slice as a packed pointer and length without copying it. The existing aligned growing heap, conditional WASI imports and UTF-8 bridge remain in use. The generated copy instruction requires WebAssembly bulk memory support.

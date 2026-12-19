@@ -1,4 +1,6 @@
-# ⚡ Zvelte Performance & Benchmarks
+# 📊 Zvelte benchmarks
+
+See the [current Rust Zvelte vs Svelte measurements](../benchmark/REPORT.md), [charts](../benchmark/index.html) and [reproduction steps](../benchmark/README.md). The results below are archived compiler comparisons for version 0.2.1.
 
 > Empirical benchmark measurements of **Zvelte `v0.2.1`** — the deep-optimized zero-dependency **Rust (`edition = "2024"`, `rustc 1.100.1`)** core (`release` `opt-level = 3` & `release-small` `opt-level = "z"`) compared head-to-head against the previous **Zig (`0.17.1`, `v0.2.0`)** core and legacy Rust (`f9565c6`) across all 8 repository examples and 3 heavy synthetic stress workloads.
 > Full architectural notes, charts, and pure-CPU breakdowns are documented in [`comparison.md`](../comparison.md).

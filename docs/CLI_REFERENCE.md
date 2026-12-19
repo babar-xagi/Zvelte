@@ -1,59 +1,57 @@
-# 🛠️ Zvelte CLI Reference Manual
+# 🛠️ Zvelte CLI reference
 
-> Command-line interface documentation for `zvelte` (`0.4.0`, deep-optimized Rust core). Also invocable as `python3 -m zvelte` or via `pip install zvelte`.
+[Get started](GETTING_STARTED.md) · [Configuration](CONFIGURATION.md) · [Examples](../examples/summary.md)
 
----
+Use `zvelte --help` for the built-in command list and `zvelte --version` to check the binary. In a checkout, substitute `./target/release/zvelte` for `zvelte` after running `cargo build --locked --release`.
 
-## 💻 Synopsis
+Except for `new`, app commands accept an optional **project directory** containing `app.toml`. If omitted, the CLI uses the current directory. The framework checkout contains separate apps in `examples/`.
 
-```bash
-zvelte <command> [path]
-```
+| Command | Example from the repository root | Effect |
+| --- | --- | --- |
+| `new <name>` | `zvelte new demo` | Make a new directory with `app.toml` and `app.zvelte` |
+| `check [dir]` | `zvelte check examples/01-counter` | Parse the config and validate the entry and imports |
+| `dev [dir]` | `zvelte dev examples/03-python-api` | Start a local server and optional worker |
+| `build [dir]` | `zvelte build examples/01-counter` | Write the configured build output |
+| `clean [dir]` | `zvelte clean examples/01-counter` | Delete output and caches after you review their paths |
 
----
+## 📦 Create and check
 
-## 📑 Command Summary
+`zvelte new` accepts a name of 1–128 ASCII letters, digits, hyphens or underscores. It refuses existing directories. Run it in the parent directory where the app should live.
 
-| Command | Arguments | Description |
-|---|---|---|
-| `zvelte new` | `<project-name>` | Creates a new Python-first Zvelte project with strictly `app.toml` and `app.zvelte`. |
-| `zvelte check` | `[path]` | Parses `app.toml` + entry/imported `.zvelte` graph and runs semantic validation without generating outputs. |
-| `zvelte build` | `[path]` | Compiles production assets (`index.html`, `app.js`, `app.js.map`, `worker.py`) into `[build] output` (default: `dist/`). |
-| `zvelte dev` | `[path]` | Starts the Rust HTTP dev server with port fallback, multi-file hot reload watching, and CPython RPC supervisor. |
-| `zvelte clean` | `[path]` | Removes configured build output, cache (`.zvelte/`), and legacy `.rustby/` while preserving source files. |
-| `zvelte --version` | None | Prints `zvelte version 0.4.0`. |
-| `zvelte --help` | None | Displays usage help. |
+`zvelte check` resolves component imports, checks modes, scopes and template references, and reports errors without writing a build. Test the browser and worker separately. A successful check can miss invalid JavaScript or runtime errors.
 
----
+## 💻 Develop locally
 
-## 📌 Detailed Command Specifications
+`zvelte dev` builds into `.zvelte/dev/`, tries the configured port and up to nine higher ports, then prints the URL. Open it manually. Press **Ctrl+C** to stop.
 
-### `zvelte new <project-name>`
-Scaffolds a workspace conforming strictly to the **Two-File Contract**:
-- Allows only ASCII alphanumeric characters, `-`, and `_` (1–128 chars; rejects `/`, `\`, `.`, `..`).
-- Refuses to overwrite an existing directory.
-- Emits strictly `app.toml` (`mode = "python"`) and `app.zvelte`.
+If the app needs Python, the server starts the generated worker. Imported components and `app.toml` are watched when `hot_reload = true`. A successful rebuild can restart the worker and reload the page. The development server uses these endpoints.
 
-### `zvelte check [path]`
-- Parses `[path]/app.toml` and recursively resolves the component import graph from `[project] entry` (catching missing files or circular imports).
-- Validates mode compatibility (`python`, `rust`, `hybrid`), `<state>` types and uniqueness, `export let` / `$props()` declarations, `$:` derived & reactive effect blocks, component tags/imports, `{#await}`/`{@html}`/`use:action`/`transition:*` directives, `bind:*` targets, `{#each}` collections/index scopes, and identifiers inside event/`{#if}`/`{#each}`/`{#await}`/`{expr}` expressions.
+| Endpoint | Purpose |
+| --- | --- |
+| `POST /api/rpc` | Call a server function and receive a JSON result |
+| `POST /api/rpc/stream` | Read generator output as server-sent events |
+| `GET /api/ws` | Upgrade to WebSocket for calls and streamed replies |
+| `GET /__zvelte_reload` | Receive a rebuild notification through EventSource |
+| `GET /__zvelte_version` | Read the build version used by the polling fallback |
 
-### `zvelte build [path]`
-Writes production artifacts to `[build] output` (default `dist/`), honoring `[build] ssr = true`, `[routing] prerender = [...]`, `[build] minify = true`, `[build] source_maps = true`, and `[build] asset_hashing = true`:
-- `index.html`: HTML5 shell with injected `<style>` CSS (preflights + component-scoped `[data-zv-*]` `<style>` blocks + unified Tailwind / UnoCSS utility & attributify rules; no dev reload script). When `ssr = true` or `prerender` is set, pre-renders initial HTML into `<div id="app" data-zvelte-ssr="true">`. CLI output prints exact byte size, compiled Tailwind/UnoCSS counts, and pre-rendered route count.
-- `<route>/index.html`: Multi-page SSG pre-rendered HTML files for every extra route in `[routing] prerender` (e.g. `dist/about/index.html`, `dist/posts/rust-core/index.html`) referencing `/<js_filename>`.
-- `app.js` *(or `app.<8hex>.js` when `asset_hashing = true`)*: Multi-component reactive DOM runtime, optional client-side router, child component factories, slot builders, XSS URL/HTML sanitizers (DCE-pruned when unused under `minify = true`), lifecycle/transition runtime, HTTP RPC / SSE / WebSocket (`ws://.../api/ws`) client proxies, optional embedded `wasm32` bindings, and trailing `//# sourceMappingURL=...`.
-- `app.js.map` *(or `app.<8hex>.js.map`)*: ECMA-426 Base64 VLQ Source Map v3 JSON mapping generated JS (including minified JS 1:1!) back to all resolved `.zvelte` source files (emitted when `[build] source_maps = true`).
-- `app.wasm`: Standalone `wasm32` WebAssembly module compiled via Zvelte's built-in zero-dependency WebAssembly binary compiler (supporting linear memory, `__zvelte_alloc`, static data segments, `&str`/`String`/`Json` fat-pointer ABI, and WASI Preview 1) or optional `rustc --target wasm32-unknown-unknown` when `<script context="wasm">` or `renderer = "wasm"` is used.
-- `worker.py`: Standalone CPython stdio JSON-RPC & generator SSE/WS streaming worker (emitted when Python server or native Rust scripts exist across any component in the graph).
-- `libnative.so` / `libnative.dylib` / `native.dll`: Compiled shared library (emitted only when `<script lang="rust" context="native">` is used in `hybrid`/`rust` mode).
+## 🏗️ Build output
 
-### `zvelte dev [path]`
-- Compiles the project into `.zvelte/dev/` (including pre-rendered SSG pages, `/app.js.map`, `/app.wasm`, and hashed assets when configured).
-- Launches supervised CPython worker (`[python] executable`, fallback `python3` / `python`) if `worker.py` is generated.
-- Binds `host:port` (automatically probing `port..port+9` if busy).
-- Exposes `POST /api/rpc` (JSON-RPC), `POST /api/rpc/stream` (`text/event-stream` SSE), `GET /api/ws` (pure-Rust RFC 6455 bidirectional WebSocket RPC + generator push streaming), `GET /app.wasm` (`application/wasm`), `/app.js.map`, pre-rendered SSG routes, and automatic SPA history fallback on routed apps.
-- Watches `app.toml`, entry `.zvelte`, and all imported child `.zvelte` files when `hot_reload = true`, recompiling `.zvelte/dev/`, restarting the Python worker, and triggering browser reload via `/__zvelte_version`.
+`zvelte build` writes to `[build] output`, normally `dist/`. The files depend on the app and its settings.
 
-### `zvelte clean [path]`
-- Deletes configured `[build] output` (`dist/`), `[build] cache` (`.zvelte/`), and `.rustby/` safely without modifying `app.toml` or `app.zvelte`.
+| Files | Purpose |
+| --- | --- |
+| `index.html`, `<route>/index.html` | App shell, inline styles and optional prerendered pages |
+| `app.js` or `app.<hash>.js` | Browser code including component factories and required helpers |
+| `app.wasm` | Optional browser WebAssembly module |
+| `*.js.map` | Optional debugging maps that can embed entire components, including server blocks |
+| `worker.py` | Private Python worker using standard input and output |
+| Native source and `libnative.so`, `libnative.dylib` or `native.dll` | Private inputs and libraries for native calls |
+
+Review build warnings, especially for native libraries. A Python-backed build needs a server to handle RPC. The current CLI has no production `start` command.
+
+## Cleanup
+
+> [!CAUTION]
+> `zvelte clean` recursively deletes the configured output and cache directories, plus `dist/`, `.zvelte/` and the legacy `.rustby/` directory. Use dedicated generated directories. Never point output or cache at a source directory or a shared parent.
+
+Stop the dev server first and check the paths in `app.toml`. If the config cannot be read, the command still attempts the default directories. Verify the result on disk. The current cleanup command can ignore filesystem deletion errors.

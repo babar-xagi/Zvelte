@@ -1,6 +1,11 @@
 # ⚙️ `app.toml` Configuration Reference
 
-> Complete specification for `app.toml`, the single authoritative configuration file for Zvelte projects.
+[User guide](GETTING_STARTED.md) · [CLI](CLI_REFERENCE.md) · [Working examples](../examples/summary.md)
+
+Edit the existing section in `app.toml` when changing a setting. The starter project selects Python mode. If the mode is omitted, the parser defaults to hybrid.
+
+> [!WARNING]
+> Use dedicated build and cache directories. `zvelte clean` deletes them recursively. Source maps default to enabled and may include server code. Disable them for public output and review any files left by earlier builds.
 
 ---
 
@@ -45,7 +50,7 @@ uno-btn = "px-4 py-2 rounded-lg font-semibold hover:(opacity-90 scale-105)"
 enabled = true
 mode = "history"             # Options: "history", "hash"
 base = ""                    # Optional base path prefix (e.g. "/app")
-prerender = ["/", "/about"]  # Routes to pre-render to dist/<route>/index.html
+prerender = []               # Add routes such as ["/", "/about"] to generate pages
 
 [dev]
 host = "127.0.0.1"
@@ -80,7 +85,7 @@ asset_hashing = false        # Set true to emit content-hashed app.<8hex>.js + .
 | `target` | string | `"web"` | Target platform. |
 | `mode` | string | `"hybrid"` | Permitted script languages: `"python"` (Python + JS), `"rust"` (Rust + JS), or `"hybrid"` (all). |
 | `renderer` | string | `"js"` | Client renderer (`"js"`, `"wasm"` for `<script context="wasm">` / `app.wasm`, or `"auto"`). |
-| `strict` | bool | `true` | Strict configuration/semantic enforcement flag. |
+| `strict` | bool | `true` | Parsed setting. Disabling it does not switch off semantic checks. |
 
 - **`mode = "python"`**: Rejects `<script lang="rust">` blocks (`RustBlockNotAllowedInPythonMode`).
 - **`mode = "rust"`**: Rejects `<script lang="python">` blocks (`PythonBlockNotAllowedInRustMode`).
@@ -137,8 +142,8 @@ asset_hashing = false        # Set true to emit content-hashed app.<8hex>.js + .
 |---|---|---|---|
 | `host` | string | `"127.0.0.1"` | Bind IP address. |
 | `port` | integer | `3000` | Initial TCP port (`zvelte dev` automatically tries `port..port+9` if busy). |
-| `hot_reload` | bool | `true` | Watches `app.toml`, entry `.zvelte`, and imported child `.zvelte` files for edits, recompiles `.zvelte/dev`, restarts Python worker, and reloads connected browsers. |
-| `open_browser` | bool | `false` | Browser auto-open option flag. |
+| `hot_reload` | bool | `true` | Watches `app.toml`, entry `.zvelte`, and imported child `.zvelte` files for edits, recompiles `.zvelte/dev`, restarts Python worker, and triggers a full browser reload via EventSource or a polling fallback. |
+| `open_browser` | bool | `false` | Stored setting. Open the printed URL manually. |
 
 ### 9. `[build]`
 | Key | Type | Default | Description |
@@ -146,8 +151,8 @@ asset_hashing = false        # Set true to emit content-hashed app.<8hex>.js + .
 | `output` / `out_dir` | string | `"dist"` | Directory where `zvelte build` writes production artifacts (`zvelte clean` removes this directory). |
 | `cache` | string | `".zvelte"` | Cache directory removed on `zvelte clean`. |
 | `optimization` | string | `"release"` | Build optimization label. |
-| `ssr` | bool | `false` | Enables build-time SSR HTML pre-rendering inside `<div id="app" data-zvelte-ssr="true">` with client hydration (`v0.3.0+`). |
-| `minify` | bool | `false` | Runs token-level CSS/HTML/JS compression, Dead-Code Elimination (DCE) on unused runtime helpers, and safe compiler-internal identifier mangling while preserving 1:1 Source Map v3 line alignment (`v0.3.0+`). |
+| `ssr` | bool | `false` | Enables build-time SSR HTML pre-rendering inside `<div id="app" data-zvelte-ssr="true">` and attaches handlers to matching nodes on startup. A nonempty prerender list also enables initial rendering. |
+| `minify` | bool | `false` | Runs token-level CSS/HTML/JS compression, Dead-Code Elimination (DCE) on unused runtime helpers, and safe compiler-internal identifier mangling with optional Source Map v3 generation (`v0.3.0+`). |
 | `source_maps` | bool | `true` | Emits ECMA-426 Base64 VLQ Source Map v3 (`app.js.map`) + `//# sourceMappingURL=...` for multi-file debugging (`v0.1.0+`). |
 | `asset_hashing` | bool | `false` | Emits cache-busted content-hashed `app.<8hex>.js` + `.js.map` and rewrites `<script src>` automatically (`v0.2.0+`). |
 

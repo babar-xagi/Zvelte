@@ -7,6 +7,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## Unreleased
+
+[Runtime and compiler changes](https://github.com/babar-xagi/Zvelte/commit/fb4a512) · [Progress](ROADMAP.md) · [Full measurements](benchmark/REPORT.md)
+
+### ⚡ Browser behavior
+
+- Keyed lists keep matching DOM nodes through insertions and reordering. Unkeyed lists reuse positions. Removing a row runs its cleanup callbacks.
+- Hydration attaches handlers to matching prerendered nodes, preserves early edits to bound inputs and removes unmatched leftovers. Prerendered deep links load their script from the site root.
+- Simple text bindings share dependency checks. Unchanged text and dynamic attributes avoid redundant writes. Stable control-flow branches keep their child scopes.
+
+### 🦀 Compiler and development server
+
+- Share runtime helpers across child components, skip disabled source-map work and reuse output buffers in generation, minification and route rendering.
+- Validate list keys in the row scope. Support nested calls in keys and unquoted identifier keys in JavaScript object literals.
+- Emit WebAssembly bulk memory copy and forward string or JSON slices without allocating another copy.
+- Wait for socket readiness on Linux, reuse buffered worker reads and signal development reloads with EventSource. Reloads still reset page state.
+
+### 🧪 Verification and trade-offs
+
+- Passed 53 Rust tests and checked all ten example apps in Chromium. Added coverage for keyed identity, cleanup, focus, binding updates and hydration with minification enabled and disabled.
+- Recorded 82 paired metrics against official Svelte. Appending to 1,000 rows improved from 20.70 to 0.92 ms. The list app grew from 1.77 to 2.97 KiB compressed, and updating all 300 grid cells rose from 127.70 to 158.65 µs. See the [baseline and methodology](benchmark/METHOD.md).
+- Updated the [user guide](docs/GETTING_STARTED.md) with a Python round trip, a reorderable list, static preview and deployment boundaries.
+
 ## [0.4.0] - 2026-12-09
 
 ### 🧠 Rich WebAssembly Linear-Memory Strings/JSON, WASI Preview 1, C-ABI Strings & Cross-Platform `pip` Distribution

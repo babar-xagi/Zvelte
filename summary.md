@@ -1,0 +1,58 @@
+# 🧭 Zvelte project overview
+
+Zvelte is a framework for building reactive web apps with Svelte-style templates and optional Python server functions. A Rust compiler turns `.zvelte` components into HTML, inline CSS and JavaScript. The browser updates the DOM directly. Apps can also run Rust code in the browser through WebAssembly or on the server through a native library.
+
+This repository contains the **framework and its CLI**. Each directory under [examples](examples/summary.md) is a separate app with its own `app.toml`. Run app commands against one of those directories or a project created with `zvelte new`.
+
+| Read next | What it covers |
+| --- | --- |
+| [Compiler and runtime](src/summary.md) | Where parsing, validation, rendering, Python calls and Rust compilation happen |
+| [Example guide](examples/summary.md) | All ten apps, their ports, and what to try in each |
+| [Verification report](tests/summary.md) | Test results, release checks, coverage and remaining gaps |
+| [Runtime and compiler changes](benchmark/README.md#implementation-notes) | List reconciliation, hydration, scope cleanup and development server changes |
+| [Rust Zvelte vs Svelte](benchmark/REPORT.md) | Local measurements, Rust baseline and [interactive charts](benchmark/index.html) |
+
+## 🚀 Run from a checkout
+
+Use Rust 1.85+ with Cargo for the 2024 edition and Python 3.10+ for the Python examples and test suite. The [Rust crate](Cargo.toml) uses only the standard library. The built-in CSS engines work without Node.js or npm.
+
+Run these commands from the repository root on Linux or macOS.
+
+```bash
+cargo build --locked --release
+./target/release/zvelte --version
+./target/release/zvelte check examples/03-python-api
+./target/release/zvelte build examples/03-python-api
+./target/release/zvelte dev examples/03-python-api
+```
+
+Open the URL printed by the server, usually `http://127.0.0.1:3000/` for this example. Click **Compute Factorial** to send the current counter value to Python. The result appears on the page. Stop the server with Ctrl+C.
+
+## 🛠️ What the commands do
+
+| Command | Effect |
+| --- | --- |
+| `new my-app` | Creates `my-app/app.toml` and `my-app/app.zvelte` in Python mode. Existing directories are refused. |
+| `check [dir]` | Reads configuration, follows component imports and validates template references and script modes. Embedded programs still need runtime testing. |
+| `build [dir]` | Writes to the app's configured output directory, normally `dist/`. |
+| `dev [dir]` | Builds into `.zvelte/dev/`, serves the app, starts a worker when needed and reloads after edits. |
+| `clean [dir]` | Recursively removes configured output and cache directories plus `dist/`, `.zvelte/` and `.rustby/`. Check custom paths first. |
+
+## 📦 What to deploy
+
+The browser needs `index.html`, `app.js` or its hashed equivalent, and any generated route pages and `app.wasm`. The counter and to-do examples work as static apps. For apps that call Python or native Rust, a server must also connect the browser's RPC requests to `worker.py`. The worker reads and writes JSON over standard input and output. Static hosting alone cannot handle those requests.
+
+**Review build output before publishing.** Keep the worker, native source and libraries on the server. Source maps are enabled by default and include the full component text, including server blocks. Set `source_maps = false` under `[build]` to omit them. Keep credentials in environment variables because top-level literal assignments can become browser state.
+
+## 📍 Packaging and project status
+
+- The [Python launcher](python/zvelte/cli.py) exposes `python3 -m zvelte` and a small Python API. Both call the Rust executable. It searches `ZVELTE_BIN`, the bundled binary, local Cargo builds and then `PATH`.
+- [Cargo](Cargo.toml) defines speed-oriented `release` and size-oriented `release-small` builds. The [artifact script](scripts/build_release_artifacts.sh) produces an archive, a [platform wheel](scripts/build_wheel.py) and checksums. The [release workflow](.github/workflows/release.yml) targets Linux, macOS and Windows. Tagged releases can publish wheels when `PYPI_PUBLISH` is enabled.
+- The [changelog](CHANGELOG.md) records the return to Rust in 0.2.1, routing and WebSockets in 0.3.0, and WebAssembly memory and Python packaging in 0.4.0. [Benchmark figures](docs/BENCHMARKS.md) and the [Rust/Zig comparison](comparison.md) describe 0.2.1.
+- The [roadmap](ROADMAP.md) lists a production `zvelte start` server, multiple Python workers and editor tooling as future work. The current CLI provides a development server.
+
+**Local verification** passed 53 Rust tests and exercised all ten release examples in Chromium. See the [verification report](tests/summary.md) for scope and limitations.
+
+## 📚 Reference guides
+
+[Getting started](docs/GETTING_STARTED.md) · [Windows setup](docs/WINDOWS_SETUP.md) · [CLI](docs/CLI_REFERENCE.md) · [Configuration](docs/CONFIGURATION.md) · [Component syntax](docs/COMPONENT_FORMAT.md) · [Architecture](docs/ARCHITECTURE.md)
