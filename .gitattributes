@@ -4,3 +4,6 @@
 docs/** linguist-documentation=true
 examples/** linguist-documentation=true
 scripts/** linguist-documentation=true
+
+# Rust embeds these files verbatim into generated application scripts.
+src/compiler/runtime/*.js text eol=lf

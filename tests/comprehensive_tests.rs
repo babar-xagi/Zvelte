@@ -3212,8 +3212,6 @@ fn test_v040_python_package_and_pep427_wheel_builder() {
         .arg(bin_path)
         .arg("--out-dir")
         .arg(&wheel_dir)
-        .arg("--platform-tag")
-        .arg("manylinux_2_17_x86_64")
         .output()
         .expect("run scripts/build_wheel.py");
     assert!(
@@ -3222,15 +3220,22 @@ fn test_v040_python_package_and_pep427_wheel_builder() {
         String::from_utf8_lossy(&build_out.stderr)
     );
 
-    let whl_path = wheel_dir.join(format!("zvelte-{}-py3-none-manylinux_2_17_x86_64.whl", VERSION));
-    assert!(whl_path.is_file(), "expected wheel file {:?}", whl_path);
+    // Exercise the host's real packaging path, including Windows .exe wheels.
+    let wheels: Vec<_> = fs::read_dir(&wheel_dir)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .filter(|p| p.extension().is_some_and(|ext| ext == "whl"))
+        .collect();
+    assert_eq!(wheels.len(), 1, "expected exactly one platform wheel");
+    let whl_path = &wheels[0];
 
     // Verify PEP 427 contents, every SHA-256 RECORD digest, and live `python3 -m zvelte --version` execution
     let extract_dir = tmp.path().join("site_packages");
     let verify_script = r#"
 import base64, hashlib, os, subprocess, sys, zipfile
 
-whl, extract_dir, expected_ver = sys.argv[1], sys.argv[2], sys.argv[3]
+whl, extract_dir, expected_ver = sys.argv[1:4]
+binary_name = "zvelte.exe" if os.name == "nt" else "zvelte"
 dist_info = f"zvelte-{expected_ver}.dist-info"
 with zipfile.ZipFile(whl, "r") as zf:
     names = set(zf.namelist())
@@ -3238,13 +3243,20 @@ with zipfile.ZipFile(whl, "r") as zf:
         "zvelte/__init__.py",
         "zvelte/__main__.py",
         "zvelte/cli.py",
-        "zvelte/bin/zvelte",
+        f"zvelte/bin/{binary_name}",
         f"{dist_info}/METADATA",
         f"{dist_info}/WHEEL",
         f"{dist_info}/entry_points.txt",
         f"{dist_info}/RECORD",
     ]:
         assert req in names, f"missing {req} in wheel"
+
+    metadata = zf.read(f"{dist_info}/WHEEL").decode("utf-8").splitlines()
+    tag, = [line.removeprefix("Tag: ") for line in metadata if line.startswith("Tag: ")]
+    assert tag.startswith("py3-none-")
+    assert os.path.basename(whl) == f"zvelte-{expected_ver}-{tag}.whl"
+    if os.name == "nt":
+        assert tag.startswith("py3-none-win"), tag
 
     # Verify every SHA-256 entry in PEP 427 RECORD
     record_lines = zf.read(f"{dist_info}/RECORD").decode("utf-8").strip().splitlines()
@@ -3274,7 +3286,7 @@ print("PEP427_OK")
     let verify_out = Command::new("python3")
         .arg("-c")
         .arg(verify_script)
-        .arg(&whl_path)
+        .arg(whl_path)
         .arg(&extract_dir)
         .arg(VERSION)
         .output()

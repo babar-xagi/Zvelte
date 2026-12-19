@@ -26,6 +26,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### 🧪 Verification and trade-offs
 
+- Keep embedded runtime scripts on LF line endings across Git checkouts. The packaging test now checks the native wheel tag and expects the Windows executable name on Windows.
 - Passed 53 Rust tests and checked all ten example apps in Chromium. Added coverage for keyed identity, cleanup, focus, binding updates and hydration with minification enabled and disabled.
 - Recorded 82 paired metrics against official Svelte. Appending to 1,000 rows improved from 20.70 to 0.92 ms. The list app grew from 1.77 to 2.97 KiB compressed, and updating all 300 grid cells rose from 127.70 to 158.65 µs. See the [baseline and methodology](benchmark/METHOD.md).
 - Updated the [user guide](docs/GETTING_STARTED.md) with a Python round trip, a reorderable list, static preview and deployment boundaries.
