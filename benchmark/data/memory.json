@@ -1,0 +1,422 @@
+[
+  {
+    "round": 0,
+    "app": "counter",
+    "side": "zvelte",
+    "order": 0,
+    "kib": 3220
+  },
+  {
+    "round": 0,
+    "app": "counter",
+    "side": "svelte",
+    "order": 1,
+    "kib": 236688
+  },
+  {
+    "round": 0,
+    "app": "list",
+    "side": "svelte",
+    "order": 0,
+    "kib": 237724
+  },
+  {
+    "round": 0,
+    "app": "list",
+    "side": "zvelte",
+    "order": 1,
+    "kib": 3236
+  },
+  {
+    "round": 0,
+    "app": "grid",
+    "side": "zvelte",
+    "order": 0,
+    "kib": 4552
+  },
+  {
+    "round": 0,
+    "app": "grid",
+    "side": "svelte",
+    "order": 1,
+    "kib": 266324
+  },
+  {
+    "round": 0,
+    "app": "tree",
+    "side": "svelte",
+    "order": 0,
+    "kib": 269368
+  },
+  {
+    "round": 0,
+    "app": "tree",
+    "side": "zvelte",
+    "order": 1,
+    "kib": 4048
+  },
+  {
+    "round": 0,
+    "app": "routes",
+    "side": "zvelte",
+    "order": 0,
+    "kib": 3396
+  },
+  {
+    "round": 0,
+    "app": "routes",
+    "side": "svelte",
+    "order": 1,
+    "kib": 461188
+  },
+  {
+    "round": 1,
+    "app": "list",
+    "side": "zvelte",
+    "order": 0,
+    "kib": 3232
+  },
+  {
+    "round": 1,
+    "app": "list",
+    "side": "svelte",
+    "order": 1,
+    "kib": 233060
+  },
+  {
+    "round": 1,
+    "app": "grid",
+    "side": "svelte",
+    "order": 0,
+    "kib": 263984
+  },
+  {
+    "round": 1,
+    "app": "grid",
+    "side": "zvelte",
+    "order": 1,
+    "kib": 4532
+  },
+  {
+    "round": 1,
+    "app": "tree",
+    "side": "zvelte",
+    "order": 0,
+    "kib": 3964
+  },
+  {
+    "round": 1,
+    "app": "tree",
+    "side": "svelte",
+    "order": 1,
+    "kib": 269456
+  },
+  {
+    "round": 1,
+    "app": "routes",
+    "side": "svelte",
+    "order": 0,
+    "kib": 428292
+  },
+  {
+    "round": 1,
+    "app": "routes",
+    "side": "zvelte",
+    "order": 1,
+    "kib": 3364
+  },
+  {
+    "round": 1,
+    "app": "counter",
+    "side": "svelte",
+    "order": 0,
+    "kib": 236492
+  },
+  {
+    "round": 1,
+    "app": "counter",
+    "side": "zvelte",
+    "order": 1,
+    "kib": 3156
+  },
+  {
+    "round": 2,
+    "app": "grid",
+    "side": "zvelte",
+    "order": 0,
+    "kib": 4576
+  },
+  {
+    "round": 2,
+    "app": "grid",
+    "side": "svelte",
+    "order": 1,
+    "kib": 273068
+  },
+  {
+    "round": 2,
+    "app": "tree",
+    "side": "svelte",
+    "order": 0,
+    "kib": 268528
+  },
+  {
+    "round": 2,
+    "app": "tree",
+    "side": "zvelte",
+    "order": 1,
+    "kib": 4008
+  },
+  {
+    "round": 2,
+    "app": "routes",
+    "side": "zvelte",
+    "order": 0,
+    "kib": 3236
+  },
+  {
+    "round": 2,
+    "app": "routes",
+    "side": "svelte",
+    "order": 1,
+    "kib": 491880
+  },
+  {
+    "round": 2,
+    "app": "counter",
+    "side": "zvelte",
+    "order": 0,
+    "kib": 3276
+  },
+  {
+    "round": 2,
+    "app": "counter",
+    "side": "svelte",
+    "order": 1,
+    "kib": 234844
+  },
+  {
+    "round": 2,
+    "app": "list",
+    "side": "svelte",
+    "order": 0,
+    "kib": 233184
+  },
+  {
+    "round": 2,
+    "app": "list",
+    "side": "zvelte",
+    "order": 1,
+    "kib": 3224
+  },
+  {
+    "round": 3,
+    "app": "tree",
+    "side": "zvelte",
+    "order": 0,
+    "kib": 4008
+  },
+  {
+    "round": 3,
+    "app": "tree",
+    "side": "svelte",
+    "order": 1,
+    "kib": 260656
+  },
+  {
+    "round": 3,
+    "app": "routes",
+    "side": "svelte",
+    "order": 0,
+    "kib": 473976
+  },
+  {
+    "round": 3,
+    "app": "routes",
+    "side": "zvelte",
+    "order": 1,
+    "kib": 3420
+  },
+  {
+    "round": 3,
+    "app": "counter",
+    "side": "svelte",
+    "order": 0,
+    "kib": 237616
+  },
+  {
+    "round": 3,
+    "app": "counter",
+    "side": "zvelte",
+    "order": 1,
+    "kib": 3216
+  },
+  {
+    "round": 3,
+    "app": "list",
+    "side": "zvelte",
+    "order": 0,
+    "kib": 3176
+  },
+  {
+    "round": 3,
+    "app": "list",
+    "side": "svelte",
+    "order": 1,
+    "kib": 235524
+  },
+  {
+    "round": 3,
+    "app": "grid",
+    "side": "svelte",
+    "order": 0,
+    "kib": 267876
+  },
+  {
+    "round": 3,
+    "app": "grid",
+    "side": "zvelte",
+    "order": 1,
+    "kib": 4628
+  },
+  {
+    "round": 4,
+    "app": "routes",
+    "side": "zvelte",
+    "order": 0,
+    "kib": 3332
+  },
+  {
+    "round": 4,
+    "app": "routes",
+    "side": "svelte",
+    "order": 1,
+    "kib": 423080
+  },
+  {
+    "round": 4,
+    "app": "counter",
+    "side": "zvelte",
+    "order": 0,
+    "kib": 3216
+  },
+  {
+    "round": 4,
+    "app": "counter",
+    "side": "svelte",
+    "order": 1,
+    "kib": 233188
+  },
+  {
+    "round": 4,
+    "app": "list",
+    "side": "svelte",
+    "order": 0,
+    "kib": 235868
+  },
+  {
+    "round": 4,
+    "app": "list",
+    "side": "zvelte",
+    "order": 1,
+    "kib": 3252
+  },
+  {
+    "round": 4,
+    "app": "grid",
+    "side": "zvelte",
+    "order": 0,
+    "kib": 4612
+  },
+  {
+    "round": 4,
+    "app": "grid",
+    "side": "svelte",
+    "order": 1,
+    "kib": 265996
+  },
+  {
+    "round": 4,
+    "app": "tree",
+    "side": "svelte",
+    "order": 0,
+    "kib": 264536
+  },
+  {
+    "round": 4,
+    "app": "tree",
+    "side": "zvelte",
+    "order": 1,
+    "kib": 4072
+  },
+  {
+    "round": 5,
+    "app": "counter",
+    "side": "svelte",
+    "order": 0,
+    "kib": 232692
+  },
+  {
+    "round": 5,
+    "app": "counter",
+    "side": "zvelte",
+    "order": 1,
+    "kib": 3220
+  },
+  {
+    "round": 5,
+    "app": "list",
+    "side": "zvelte",
+    "order": 0,
+    "kib": 3200
+  },
+  {
+    "round": 5,
+    "app": "list",
+    "side": "svelte",
+    "order": 1,
+    "kib": 235896
+  },
+  {
+    "round": 5,
+    "app": "grid",
+    "side": "svelte",
+    "order": 0,
+    "kib": 269612
+  },
+  {
+    "round": 5,
+    "app": "grid",
+    "side": "zvelte",
+    "order": 1,
+    "kib": 4628
+  },
+  {
+    "round": 5,
+    "app": "tree",
+    "side": "zvelte",
+    "order": 0,
+    "kib": 4000
+  },
+  {
+    "round": 5,
+    "app": "tree",
+    "side": "svelte",
+    "order": 1,
+    "kib": 266768
+  },
+  {
+    "round": 5,
+    "app": "routes",
+    "side": "svelte",
+    "order": 0,
+    "kib": 424784
+  },
+  {
+    "round": 5,
+    "app": "routes",
+    "side": "zvelte",
+    "order": 1,
+    "kib": 3380
+  }
+]

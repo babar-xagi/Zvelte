@@ -59,6 +59,9 @@ fn push_fmt_mapped(
 
 macro_rules! emit_js {
     ($self:expr, $sb:expr, $line:expr, $($arg:tt)*) => {
+        if !$self.maps {
+            let _ = write!($sb, $($arg)*);
+        } else {
         push_fmt_mapped(
             $sb,
             &mut $self.line_mappings,
@@ -66,12 +69,17 @@ macro_rules! emit_js {
             $line,
             format_args!($($arg)*),
         )
+        }
     };
 }
 
 macro_rules! emit_str {
     ($self:expr, $sb:expr, $line:expr, $s:expr) => {
-        push_str_mapped($sb, &mut $self.line_mappings, $self.src_idx, $s, $line)
+        if $self.maps {
+            push_str_mapped($sb, &mut $self.line_mappings, $self.src_idx, $s, $line)
+        } else {
+            $sb.push_str($s)
+        }
     };
 }
 
@@ -166,6 +174,9 @@ pub struct JsCodegen<'a> {
     extra_rpc_python: Vec<&'a str>,
     extra_rpc_rust: Vec<&'a str>,
     extra_wasm_bridge: &'a str,
+    hydrate: bool,
+    keyed: bool,
+    maps: bool,
     router_enabled: bool,
     router_mode: &'a str,
     router_base: &'a str,
@@ -211,6 +222,9 @@ impl<'a> JsCodegen<'a> {
             extra_rpc_python: Vec::new(),
             extra_rpc_rust: Vec::new(),
             extra_wasm_bridge: "",
+            hydrate: false,
+            keyed: false,
+            maps: false,
             router_enabled: false,
             router_mode: "history",
             router_base: "",
@@ -1187,8 +1201,8 @@ impl<'a> JsCodegen<'a> {
         self.prepare_script_lookups();
         let hint = self.component.states.len() + self.component.derived.len() + self.component.root_nodes.len();
         self.line_mappings.clear();
-        self.line_mappings.reserve(512 + hint * 8);
-        let mut sb = String::with_capacity(16384 + hint * 256);
+        if self.maps { self.line_mappings.reserve(512 + hint * 8); }
+        let mut sb = String::with_capacity(12288 + hint * 256 + self.extra_wasm_bridge.len());
 
         emit_str!(
             self,
@@ -1199,10 +1213,6 @@ impl<'a> JsCodegen<'a> {
 
   // Zvelte Reactive Runtime (Fine-Grained DOM Updates)
   const __slots = null;
-  const __cleanups = [];
-  function __on_scope_cleanup(fn) {
-    __cleanups.push({ fn: fn, scope: __curr_scope });
-  }
   const state = {
 "#
         );
@@ -1217,12 +1227,14 @@ impl<'a> JsCodegen<'a> {
             sb.push_str(": ");
             sb.push_str(&state.initial_value);
             sb.push_str(",\n");
-            let nl = if state.initial_value.as_bytes().contains(&b'\n') {
-                1 + state.initial_value.as_bytes().iter().filter(|&&b| b == b'\n').count()
-            } else {
-                1
-            };
-            self.line_mappings.resize(self.line_mappings.len() + nl, map);
+            if self.maps {
+                let nl = if state.initial_value.as_bytes().contains(&b'\n') {
+                    1 + state.initial_value.as_bytes().iter().filter(|&&b| b == b'\n').count()
+                } else {
+                    1
+                };
+                self.line_mappings.resize(self.line_mappings.len() + nl, map);
+            }
         }
         for prop in &comp.props {
             if !self.state_only_names.contains(prop.name.as_str()) {
@@ -1233,12 +1245,14 @@ impl<'a> JsCodegen<'a> {
                 sb.push_str(": ");
                 sb.push_str(def);
                 sb.push_str(",\n");
-                let nl = if def.as_bytes().contains(&b'\n') {
-                    1 + def.as_bytes().iter().filter(|&&b| b == b'\n').count()
-                } else {
-                    1
-                };
-                self.line_mappings.resize(self.line_mappings.len() + nl, map);
+                if self.maps {
+                    let nl = if def.as_bytes().contains(&b'\n') {
+                        1 + def.as_bytes().iter().filter(|&&b| b == b'\n').count()
+                    } else {
+                        1
+                    };
+                    self.line_mappings.resize(self.line_mappings.len() + nl, map);
+                }
             }
         }
         for der in &comp.derived {
@@ -1246,7 +1260,7 @@ impl<'a> JsCodegen<'a> {
                 sb.push_str("    ");
                 sb.push_str(&der.name);
                 sb.push_str(": null,\n");
-                self.line_mappings.push(Some((self.src_idx, der.line.saturating_sub(1))));
+                if self.maps { self.line_mappings.push(Some((self.src_idx, der.line.saturating_sub(1)))); }
             }
         }
 
@@ -1259,12 +1273,14 @@ impl<'a> JsCodegen<'a> {
             sb.push_str(" = ");
             sb.push_str(&formatted);
             sb.push_str(";\n");
-            let nl = if formatted.as_bytes().contains(&b'\n') {
-                1 + formatted.as_bytes().iter().filter(|&&b| b == b'\n').count()
-            } else {
-                1
-            };
-            self.line_mappings.resize(self.line_mappings.len() + nl, map);
+            if self.maps {
+                let nl = if formatted.as_bytes().contains(&b'\n') {
+                    1 + formatted.as_bytes().iter().filter(|&&b| b == b'\n').count()
+                } else {
+                    1
+                };
+                self.line_mappings.resize(self.line_mappings.len() + nl, map);
+            }
         }
         emit_str!(
             self,
@@ -1273,37 +1289,24 @@ impl<'a> JsCodegen<'a> {
             r##"  }
   __recompute_derived();
 
-  let subscribers = [];
-  let __curr_scope = "root";
-  let __scope_seq = 0;
-  let __updating = false;
-  function subscribe(fn) {
-    subscribers.push({ fn: fn, scope: __curr_scope });
-  }
-  function __clear_scope(prefix) {
-    for (let i = __cleanups.length - 1; i >= 0; i--) {
-      if (__cleanups[i].scope === prefix || __cleanups[i].scope.startsWith(prefix + "/")) {
-        try { __cleanups[i].fn(); } catch (_) {}
-        __cleanups.splice(i, 1);
-      }
-    }
-    subscribers = subscribers.filter(function(s) {
-      return s.scope !== prefix && !s.scope.startsWith(prefix + "/");
-    });
-  }
-  function update() {
-    if (__updating) return;
-    __updating = true;
-    __recompute_derived();
-    try {
-      const snapshot = subscribers.slice();
-      for (let i = 0; i < snapshot.length; i++) {
-        snapshot[i].fn();
-      }
-    } finally {
-      __updating = false;
-    }
-  }
+"##
+        );
+        emit_str!(self, &mut sb, None, include_str!("runtime/reactivity.js"));
+        if self.hydrate {
+            emit_str!(self, &mut sb, None, include_str!("runtime/hydrate.js"));
+        } else {
+            emit_str!(self, &mut sb, None, r#"  const __cursors = null;
+  function __el(parent, tag) { return document.createElement(tag); }
+  function __text(parent, text) { return document.createTextNode(text == null ? "" : text); }
+  function __put(parent, node) { parent.appendChild(node); }
+  function __reset(node) { node.replaceChildren(); }
+"#);
+        }
+        if self.keyed || Self::has_keyed(&comp.root_nodes) {
+            emit_str!(self, &mut sb, None, include_str!("runtime/keyed.js"));
+        }
+        emit_str!(self, &mut sb, None, r##"  const __rt = __runtime(state, __recompute_derived);
+  const { subscribe, cleanup: __on_scope_cleanup, update } = __rt;
 
   // Zvelte v0.2.0 Security, Transitions & Lifecycle Runtime
   function __safeUrl(url) {
@@ -1788,27 +1791,22 @@ impl<'a> JsCodegen<'a> {
             r#"  document.addEventListener("DOMContentLoaded", function() {
     const root = document.getElementById("app");
     if (!root) return;
-    if (root.getAttribute("data-zvelte-ssr") === "true" || root.childNodes.length > 0) {
-      root.innerHTML = "";
-      root.removeAttribute("data-zvelte-ssr");
-    }
-
-    function __setNodeText(node, val) {
-      if (val && typeof val.then === "function") {
-        val.then(res => { node.data = res != null ? res : ""; });
-      } else {
-        node.data = val != null ? val : "";
-      }
-    }
-
 "#
         );
-
-        for node in &comp.root_nodes {
-            let node_var = self.emit_node(&mut sb, node);
-            emit_js!(self, &mut sb, Some(node.line), "    root.appendChild({});\n", node_var);
+        if self.hydrate {
+            emit_str!(self, &mut sb, None, "    __start(root);\n");
+        } else {
+            emit_str!(self, &mut sb, None, "    if (root.firstChild) root.replaceChildren();\n");
         }
 
+        for node in &comp.root_nodes {
+            let node_var = self.emit_node(&mut sb, node, "root");
+            emit_js!(self, &mut sb, Some(node.line), "    __put(root, {});\n", node_var);
+        }
+
+        if self.hydrate {
+            emit_str!(self, &mut sb, None, "    __finish(root);\n");
+        }
         emit_str!(
             self,
             &mut sb,
@@ -1879,38 +1877,98 @@ impl<'a> JsCodegen<'a> {
         }
     }
 
-    fn emit_node(&mut self, sb: &mut String, node: &'a Node) -> StackVar {
+    fn has_keyed(nodes: &[Node]) -> bool {
+        nodes.iter().any(|n| n.node_type == NodeType::EachBlock || Self::has_keyed(&n.children)
+            || Self::has_keyed(&n.consequent) || Self::has_keyed(&n.alternate))
+    }
+
+    // Group only statically provable single-state reads. Calls, member access,
+    // local variables and mixed expressions stay on the conservative path.
+    fn text_dependency(expr: &str) -> Option<&str> {
+        let body = expr.strip_prefix("state.")?;
+        let end = body.bytes().position(|b| !b.is_ascii_alphanumeric() && b != b'_' && b != b'$')
+            .unwrap_or(body.len());
+        let tail = body[end..].trim();
+        let literal = tail.strip_prefix(['+', '-', '*', '/', '%']).map(str::trim);
+        (end > 0 && (tail.is_empty() || literal.is_some_and(|v| !v.is_empty()
+            && v.bytes().all(|b| b.is_ascii_digit() || b == b'.')))).then_some(&body[..end])
+    }
+
+    fn row_local(&self, nodes: &[Node], item: &str, index: Option<&str>) -> bool {
+        let local = |s: &str| s.trim() == item || index == Some(s.trim());
+        nodes.iter().all(|n| match n.node_type {
+            NodeType::Text => true,
+            NodeType::DynamicText => local(&n.content),
+            NodeType::Element => n.tag.as_bytes().first().is_some_and(u8::is_ascii_lowercase)
+                && self.component_map.is_none_or(|map| !map.contains_key(&n.tag))
+                && n.events.is_empty() && n.bindings.is_empty() && n.actions.is_empty() && n.transitions.is_empty()
+                && n.attributes.iter().all(|a| a.value.strip_prefix('{')
+                    .and_then(|s| s.strip_suffix('}')).is_none_or(local))
+                && self.row_local(&n.children, item, index),
+            _ => false,
+        })
+    }
+
+    fn emit_keyed(&mut self, sb: &mut String, node: &'a Node, parent: &str, key: &str) -> StackVar {
+        let host = self.next_var("each_cont");
+        let item = node.item_name.as_deref().unwrap_or("item");
+        let index = node.index_name.as_deref();
+        let collection = self.format_expr_cow(node.collection.as_deref().unwrap_or("[]"), None);
+        let depth = self.local_vars.len();
+        self.local_vars.push(item);
+        if let Some(i) = index { self.local_vars.push(i); }
+        let key_expr = self.format_expr_cow(key, None);
+        let idx = index.unwrap_or("__row_index");
+        let index_decl = index.map(|i| format!("const {i} = __idx; ")).unwrap_or_default();
+        emit_js!(self, sb, Some(node.line),
+            "    const {host} = __el({parent}, \"span\");\n    {host}.style.display = \"contents\";\n    __keyed({host}, () => ({collection}), (__list, __idx) => {{ const {item} = __list[__idx]; {index_decl}return ({key_expr}); }}, function({item}, {idx}, __nodes) {{\n");
+        for child in &node.children {
+            let child_var = self.emit_node(sb, child, host.as_str());
+            emit_js!(self, sb, Some(child.line), "      __nodes.push({child_var});\n");
+        }
+        self.local_vars.truncate(depth);
+        let local = self.row_local(&node.children, item, index);
+        let indexed = index.is_some();
+        let identity = local && !indexed && key.trim() == item;
+        emit_js!(self, sb, Some(node.line),
+            "      return function(__next_item, __next_index) {{ {item} = __next_item; {idx} = __next_index; }};\n    }}, __rt, {local}, {indexed}, {identity});\n");
+        host
+    }
+
+    fn emit_node(&mut self, sb: &mut String, node: &'a Node, parent: &str) -> StackVar {
         match node.node_type {
             NodeType::Element => {
                 if let Some(cmap) = self.component_map {
                     if let Some(&comp_id) = cmap.get(&node.tag) {
-                        return self.emit_component_instance(sb, node, comp_id);
+                        return self.emit_component_instance(sb, node, comp_id, parent);
                     }
                 }
                 if node.tag == "Link" {
-                    return self.emit_link_element(sb, node);
+                    return self.emit_link_element(sb, node, parent);
                 }
                 if node.tag == "Route" {
-                    return self.emit_route_block(sb, node);
+                    return self.emit_route_block(sb, node, parent);
                 }
                 if node.tag == "Router" {
-                    return self.emit_router_switch(sb, node);
+                    return self.emit_router_switch(sb, node, parent);
                 }
                 let el_var = self.next_var("el");
                 let node_map = Some((self.src_idx, node.line.saturating_sub(1)));
                 sb.push_str("    const ");
                 sb.push_str(el_var.as_str());
-                sb.push_str(" = document.createElement(\"");
+                sb.push_str(" = __el(");
+                sb.push_str(parent);
+                sb.push_str(", \"");
                 sb.push_str(&node.tag);
                 sb.push_str("\");\n");
-                self.line_mappings.push(node_map);
+                if self.maps { self.line_mappings.push(node_map); }
                 if let Some(ref sa) = self.scope_attr {
                     sb.push_str("    ");
                     sb.push_str(el_var.as_str());
                     sb.push_str(".setAttribute(\"");
                     sb.push_str(sa);
                     sb.push_str("\", \"\");\n");
-                    self.line_mappings.push(node_map);
+                    if self.maps { self.line_mappings.push(node_map); }
                 }
 
                 // Attributes (with automatic XSS URL protocol filtering on href/src/action/formaction)
@@ -1938,7 +1996,7 @@ impl<'a> JsCodegen<'a> {
                                 self,
                                 sb,
                                 Some(node.line),
-                                "    {}.setAttribute(\"{}\", __safeUrl({}));\n",
+                                "    __attr({}, \"{}\", __safeUrl({}));\n",
                                 el_var,
                                 attr_name_esc,
                                 formatted
@@ -1947,7 +2005,7 @@ impl<'a> JsCodegen<'a> {
                                 self,
                                 sb,
                                 Some(node.line),
-                                "    subscribe(() => {{ {}.setAttribute(\"{}\", __safeUrl({})); }});\n",
+                                "    subscribe(() => {{ __attr({}, \"{}\", __safeUrl({})); }});\n",
                                 el_var,
                                 attr_name_esc,
                                 formatted
@@ -1957,7 +2015,7 @@ impl<'a> JsCodegen<'a> {
                                 self,
                                 sb,
                                 Some(node.line),
-                                "    {}.setAttribute(\"{}\", {});\n",
+                                "    __attr({}, \"{}\", {});\n",
                                 el_var,
                                 attr_name_esc,
                                 formatted
@@ -1966,7 +2024,7 @@ impl<'a> JsCodegen<'a> {
                                 self,
                                 sb,
                                 Some(node.line),
-                                "    subscribe(() => {{ {}.setAttribute(\"{}\", {}); }});\n",
+                                "    subscribe(() => {{ __attr({}, \"{}\", {}); }});\n",
                                 el_var,
                                 attr_name_esc,
                                 formatted
@@ -1991,7 +2049,7 @@ impl<'a> JsCodegen<'a> {
                         sb.push_str("\", \"");
                         sb.push_str(&val_esc);
                         sb.push_str("\");\n");
-                        self.line_mappings.push(node_map);
+                        if self.maps { self.line_mappings.push(node_map); }
                     }
                 }
 
@@ -2008,7 +2066,7 @@ impl<'a> JsCodegen<'a> {
                             self,
                             sb,
                             Some(binding.line),
-                            "    {0}.value = {1}{2};\n    subscribe(() => {{ if ({0}.value !== {1}{2}) {0}.value = {1}{2} != null ? {1}{2} : \"\"; }});\n    {0}.addEventListener(\"input\", function(e) {{ {1}{2} = e.target.value; update(); }});\n",
+                            "    if (__cursors && {0}.value !== {0}.defaultValue) {1}{2} = {0}.value; else {0}.value = {1}{2} ?? \"\";\n    subscribe(() => {{ if ({0}.value !== {1}{2}) {0}.value = {1}{2} != null ? {1}{2} : \"\"; }});\n    {0}.addEventListener(\"input\", function(e) {{ {1}{2} = e.target.value; update(); }});\n",
                             el_var,
                             pfx,
                             var_name
@@ -2018,7 +2076,7 @@ impl<'a> JsCodegen<'a> {
                             self,
                             sb,
                             Some(binding.line),
-                            "    {0}.checked = Boolean({1}{2});\n    subscribe(() => {{ {0}.checked = Boolean({1}{2}); }});\n    {0}.addEventListener(\"change\", function(e) {{ {1}{2} = e.target.checked; update(); }});\n",
+                            "    if (__cursors && {0}.checked !== {0}.defaultChecked) {1}{2} = {0}.checked; else {0}.checked = Boolean({1}{2});\n    subscribe(() => {{ {0}.checked = Boolean({1}{2}); }});\n    {0}.addEventListener(\"change\", function(e) {{ {1}{2} = e.target.checked; update(); }});\n",
                             el_var,
                             pfx,
                             var_name
@@ -2107,13 +2165,13 @@ impl<'a> JsCodegen<'a> {
 
                 // Children
                 for child in &node.children {
-                    let child_var = self.emit_node(sb, child);
-                    sb.push_str("    ");
+                    let child_var = self.emit_node(sb, child, el_var.as_str());
+                    sb.push_str("    __put(");
                     sb.push_str(el_var.as_str());
-                    sb.push_str(".appendChild(");
+                    sb.push_str(", ");
                     sb.push_str(child_var.as_str());
                     sb.push_str(");\n");
-                    self.line_mappings.push(Some((self.src_idx, child.line.saturating_sub(1))));
+                    if self.maps { self.line_mappings.push(Some((self.src_idx, child.line.saturating_sub(1)))); }
                 }
 
                 // Actions (`use:action={param}`)
@@ -2203,10 +2261,12 @@ impl<'a> JsCodegen<'a> {
                 let escaped = Self::escape_js_string(&node.content);
                 sb.push_str("    const ");
                 sb.push_str(txt_var.as_str());
-                sb.push_str(" = document.createTextNode(\"");
+                sb.push_str(" = __text(");
+                sb.push_str(parent);
+                sb.push_str(", \"");
                 sb.push_str(&escaped);
                 sb.push_str("\");\n");
-                self.line_mappings.push(Some((self.src_idx, node.line.saturating_sub(1))));
+                if self.maps { self.line_mappings.push(Some((self.src_idx, node.line.saturating_sub(1)))); }
                 txt_var
             }
             NodeType::DynamicText => {
@@ -2216,7 +2276,9 @@ impl<'a> JsCodegen<'a> {
                 let start = sb.len();
                 sb.push_str("    const ");
                 sb.push_str(dyn_var.as_str());
-                sb.push_str(" = document.createTextNode(\"\");\n    __setNodeText(");
+                sb.push_str(" = __text(");
+                sb.push_str(parent);
+                sb.push_str(", null);\n    __setNodeText(");
                 sb.push_str(dyn_var.as_str());
                 sb.push_str(", ");
                 sb.push_str(&formatted);
@@ -2224,14 +2286,16 @@ impl<'a> JsCodegen<'a> {
                 sb.push_str(dyn_var.as_str());
                 sb.push_str(", ");
                 sb.push_str(&formatted);
-                sb.push_str("); });\n");
-                if formatted.as_bytes().contains(&b'\n') {
+                sb.push_str("); }");
+                if let Some(dep) = Self::text_dependency(&formatted) {
+                    sb.push_str(", \"");
+                    sb.push_str(dep);
+                    sb.push('"');
+                }
+                sb.push_str(");\n");
+                if self.maps {
                     let nl = sb.as_bytes()[start..].iter().filter(|&&b| b == b'\n').count();
                     self.line_mappings.resize(self.line_mappings.len() + nl, map_entry);
-                } else {
-                    self.line_mappings.push(map_entry);
-                    self.line_mappings.push(map_entry);
-                    self.line_mappings.push(map_entry);
                 }
                 dyn_var
             }
@@ -2247,7 +2311,7 @@ impl<'a> JsCodegen<'a> {
                     self,
                     sb,
                     Some(node.line),
-                    "    const {0} = document.createElement(\"span\");\n    {0}.style.display = \"contents\";\n    const {1} = __curr_scope + \"/if_\" + (++__scope_seq);\n    function {2}() {{\n      __clear_scope({1});\n      const {3} = __curr_scope;\n      __curr_scope = {1};\n      try {{\n      {0}.innerHTML = \"\";\n      if ({4}) {{\n",
+                    "    const {0} = __el({parent}, \"span\");\n    {0}.style.display = \"contents\";\n    const {1} = __rt.block();\n    let {2}_previous;\n    function {2}() {{\n      const __branch = Boolean({4});\n      if ({2}_previous === __branch) return __flush({1});\n      {2}_previous = __branch;\n      __clear_scope({1});\n      const {3} = __rt.enter({1});\n      try {{\n      __reset({0});\n      if (__branch) {{\n",
                     if_container,
                     scope_var,
                     render_fn,
@@ -2256,12 +2320,12 @@ impl<'a> JsCodegen<'a> {
                 );
 
                 for child in &node.consequent {
-                    let child_var = self.emit_node(sb, child);
+                    let child_var = self.emit_node(sb, child, if_container.as_str());
                     emit_js!(
                         self,
                         sb,
                         Some(child.line),
-                        "        {}.appendChild({});\n",
+                        "        __put({}, {});\n",
                         if_container,
                         child_var
                     );
@@ -2270,12 +2334,12 @@ impl<'a> JsCodegen<'a> {
                 if !node.alternate.is_empty() {
                     emit_str!(self, sb, Some(node.line), "      } else {\n");
                     for child in &node.alternate {
-                        let child_var = self.emit_node(sb, child);
+                        let child_var = self.emit_node(sb, child, if_container.as_str());
                         emit_js!(
                             self,
                             sb,
                             Some(child.line),
-                            "        {}.appendChild({});\n",
+                            "        __put({}, {});\n",
                             if_container,
                             child_var
                         );
@@ -2286,7 +2350,7 @@ impl<'a> JsCodegen<'a> {
                     self,
                     sb,
                     Some(node.line),
-                    "      }}\n      }} finally {{ __curr_scope = {0}; }}\n    }}\n    {1}();\n    subscribe({1});\n",
+                    "      }}\n      }} finally {{ __rt.enter({0}); }}\n    }}\n    {1}();\n    subscribe({1});\n",
                     prev_scope,
                     render_fn
                 );
@@ -2294,61 +2358,9 @@ impl<'a> JsCodegen<'a> {
                 if_container
             }
             NodeType::EachBlock => {
-                let each_container = self.next_var("each_cont");
-                let scope_var = self.next_var("__scope");
-                let col_expr = node.collection.as_deref().unwrap_or("[]");
-                let formatted_col = self.format_expr_cow(col_expr, None);
-                let item_name = node.item_name.as_deref().unwrap_or("item");
-                let index_name = node.index_name.as_deref();
-                let render_fn = self.next_var("__render_each");
-                let prev_scope = self.next_var("__prev_scope");
-
-                emit_js!(
-                    self,
-                    sb,
-                    Some(node.line),
-                    "    const {0} = document.createElement(\"span\");\n    {0}.style.display = \"contents\";\n    const {1} = __curr_scope + \"/each_\" + (++__scope_seq);\n    function {2}() {{\n      __clear_scope({1});\n      const {3} = __curr_scope;\n      __curr_scope = {1};\n      try {{\n      {0}.innerHTML = \"\";\n      const __list = {4} || [];\n      for (let __idx = 0; __idx < __list.length; __idx++) {{\n        const {5} = __list[__idx];\n",
-                    each_container,
-                    scope_var,
-                    render_fn,
-                    prev_scope,
-                    formatted_col,
-                    item_name
-                );
-                if let Some(idx_name) = index_name {
-                    emit_js!(self, sb, Some(node.line), "        const {} = __idx;\n", idx_name);
-                }
-
-                self.local_vars.push(item_name);
-                if let Some(idx_name) = index_name {
-                    self.local_vars.push(idx_name);
-                }
-                for child in &node.children {
-                    let child_var = self.emit_node(sb, child);
-                    emit_js!(
-                        self,
-                        sb,
-                        Some(child.line),
-                        "        {}.appendChild({});\n",
-                        each_container,
-                        child_var
-                    );
-                }
-                if index_name.is_some() {
-                    self.local_vars.pop();
-                }
-                self.local_vars.pop();
-
-                emit_js!(
-                    self,
-                    sb,
-                    Some(node.line),
-                    "      }}\n      }} finally {{ __curr_scope = {0}; }}\n    }}\n    {1}();\n    subscribe({1});\n",
-                    prev_scope,
-                    render_fn
-                );
-
-                each_container
+                // Unkeyed lists reuse DOM by position, including during hydration.
+                let key = node.key_name.as_deref().unwrap_or("__idx");
+                self.emit_keyed(sb, node, parent, key)
             }
             NodeType::Slot => {
                 let slot_var = self.next_var("slot_cont");
@@ -2362,19 +2374,19 @@ impl<'a> JsCodegen<'a> {
                     self,
                     sb,
                     Some(node.line),
-                    "    const {0} = document.createElement(\"span\");\n    {0}.style.display = \"contents\";\n    if (__slots && __slots[\"{1}\"]) {{\n      __slots[\"{1}\"]({0});\n",
+                    "    const {0} = __el({parent}, \"span\");\n    {0}.style.display = \"contents\";\n    if (__slots && __slots[\"{1}\"]) {{\n      __slots[\"{1}\"]({0});\n",
                     slot_var,
                     s_esc
                 );
                 if !node.children.is_empty() {
                     emit_str!(self, sb, Some(node.line), "    } else {\n");
                     for child in &node.children {
-                        let child_var = self.emit_node(sb, child);
+                        let child_var = self.emit_node(sb, child, slot_var.as_str());
                         emit_js!(
                             self,
                             sb,
                             Some(child.line),
-                            "      {}.appendChild({});\n",
+                            "      __put({}, {});\n",
                             slot_var,
                             child_var
                         );
@@ -2390,7 +2402,7 @@ impl<'a> JsCodegen<'a> {
                     self,
                     sb,
                     Some(node.line),
-                    "    const {0} = document.createElement(\"span\");\n    {0}.style.display = \"contents\";\n    {0}.innerHTML = __sanitizeHtml({1});\n    subscribe(() => {{ {0}.innerHTML = __sanitizeHtml({1}); }});\n",
+                    "    const {0} = __el({parent}, \"span\");\n    {0}.style.display = \"contents\";\n    if (__cursors) __cursors.delete({0});\n    let {0}_html = __sanitizeHtml({1});\n    if ({0}.innerHTML !== {0}_html) {0}.innerHTML = {0}_html;\n    subscribe(() => {{ const html = __sanitizeHtml({1}); if (html !== {0}_html) {0}.innerHTML = {0}_html = html; }});\n",
                     html_cont,
                     formatted
                 );
@@ -2417,7 +2429,7 @@ impl<'a> JsCodegen<'a> {
                     self,
                     sb,
                     Some(node.line),
-                    "    const {0} = document.createElement(\"span\");\n    {0}.style.display = \"contents\";\n    const {1} = __curr_scope + \"/await_\" + (++__scope_seq);\n    let {2} = 0;\n    let {3} = false;\n    let {4} = undefined;\n    function {5}_render_then(__resolved_val) {{\n      __clear_scope({1});\n      const {6} = __curr_scope;\n      __curr_scope = {1};\n      try {{\n        {0}.innerHTML = \"\";\n        const {7} = __resolved_val;\n",
+                    "    const {0} = __el({parent}, \"span\");\n    {0}.style.display = \"contents\";\n    const {1} = __rt.block();\n    let {2} = 0;\n    let {3} = false;\n    let {4} = undefined;\n    function {5}_render_then(__resolved_val) {{\n      __clear_scope({1});\n      const {6} = __rt.enter({1});\n      try {{\n        __reset({0});\n        const {7} = __resolved_val;\n",
                     await_cont,
                     scope_var,
                     tok_var,
@@ -2429,12 +2441,12 @@ impl<'a> JsCodegen<'a> {
                 );
                 self.local_vars.push(val_ident);
                 for child in &node.consequent {
-                    let cv = self.emit_node(sb, child);
+                    let cv = self.emit_node(sb, child, await_cont.as_str());
                     emit_js!(
                         self,
                         sb,
                         Some(child.line),
-                        "        {}.appendChild({});\n",
+                        "        __put({}, {});\n",
                         await_cont,
                         cv
                     );
@@ -2445,7 +2457,7 @@ impl<'a> JsCodegen<'a> {
                     self,
                     sb,
                     Some(node.line),
-                    "      }} finally {{ __curr_scope = {0}; }}\n    }}\n    function {1}_render_catch(__rejected_err) {{\n      __clear_scope({2});\n      const {0} = __curr_scope;\n      __curr_scope = {2};\n      try {{\n        {3}.innerHTML = \"\";\n        const {4} = __rejected_err;\n",
+                    "      }} finally {{ __rt.enter({0}); }}\n    }}\n    function {1}_render_catch(__rejected_err) {{\n      __clear_scope({2});\n      const {0} = __rt.enter({2});\n      try {{\n        __reset({3});\n        const {4} = __rejected_err;\n",
                     prev_scope,
                     check_fn,
                     scope_var,
@@ -2454,12 +2466,12 @@ impl<'a> JsCodegen<'a> {
                 );
                 self.local_vars.push(err_ident);
                 for child in &node.alternate {
-                    let cv = self.emit_node(sb, child);
+                    let cv = self.emit_node(sb, child, await_cont.as_str());
                     emit_js!(
                         self,
                         sb,
                         Some(child.line),
-                        "        {}.appendChild({});\n",
+                        "        __put({}, {});\n",
                         await_cont,
                         cv
                     );
@@ -2470,19 +2482,19 @@ impl<'a> JsCodegen<'a> {
                     self,
                     sb,
                     Some(node.line),
-                    "      }} finally {{ __curr_scope = {0}; }}\n    }}\n    function {1}_render_pending() {{\n      __clear_scope({2});\n      const {0} = __curr_scope;\n      __curr_scope = {2};\n      try {{\n        {3}.innerHTML = \"\";\n",
+                    "      }} finally {{ __rt.enter({0}); }}\n    }}\n    function {1}_render_pending() {{\n      __clear_scope({2});\n      const {0} = __rt.enter({2});\n      try {{\n        __reset({3});\n",
                     prev_scope,
                     check_fn,
                     scope_var,
                     await_cont
                 );
                 for child in &node.children {
-                    let cv = self.emit_node(sb, child);
+                    let cv = self.emit_node(sb, child, await_cont.as_str());
                     emit_js!(
                         self,
                         sb,
                         Some(child.line),
-                        "        {}.appendChild({});\n",
+                        "        __put({}, {});\n",
                         await_cont,
                         cv
                     );
@@ -2492,11 +2504,11 @@ impl<'a> JsCodegen<'a> {
                     self,
                     sb,
                     Some(node.line),
-                    r#"      }} finally {{ __curr_scope = {5}; }}
+                    r#"      }} finally {{ __rt.enter({5}); }}
     }}
     function {0}() {{
       const __next = {1};
-      if ({2} && __next === {3}) return;
+      if ({2} && __next === {3}) return __flush({6});
       {2} = true;
       {3} = __next;
       const __my_tok = ++{4};
@@ -2512,33 +2524,37 @@ impl<'a> JsCodegen<'a> {
     }}
     {0}();
     subscribe({0});
+    __on_scope_cleanup(function() {{ ++{4}; }});
 "#,
                     check_fn,
                     formatted_prom,
                     has_var,
                     last_var,
                     tok_var,
-                    prev_scope
+                    prev_scope,
+                    scope_var
                 );
                 await_cont
             }
         }
     }
 
-    fn emit_link_element(&mut self, sb: &mut String, node: &'a Node) -> StackVar {
+    fn emit_link_element(&mut self, sb: &mut String, node: &'a Node, parent: &str) -> StackVar {
         let el_var = self.next_var("el");
         let node_map = Some((self.src_idx, node.line.saturating_sub(1)));
         sb.push_str("    const ");
         sb.push_str(el_var.as_str());
-        sb.push_str(" = document.createElement(\"a\");\n");
-        self.line_mappings.push(node_map);
+        sb.push_str(" = __el(");
+        sb.push_str(parent);
+        sb.push_str(", \"a\");\n");
+        if self.maps { self.line_mappings.push(node_map); }
         if let Some(ref sa) = self.scope_attr {
             sb.push_str("    ");
             sb.push_str(el_var.as_str());
             sb.push_str(".setAttribute(\"");
             sb.push_str(sa);
             sb.push_str("\", \"\");\n");
-            self.line_mappings.push(node_map);
+            if self.maps { self.line_mappings.push(node_map); }
         }
 
         let mut has_href = false;
@@ -2572,7 +2588,7 @@ impl<'a> JsCodegen<'a> {
                         self,
                         sb,
                         Some(node.line),
-                        "    {0}.setAttribute(\"{1}\", __safeUrl({2}));\n    subscribe(() => {{ {0}.setAttribute(\"{1}\", __safeUrl({2})); }});\n",
+                        "    __attr({0}, \"{1}\", __safeUrl({2}));\n    subscribe(() => {{ __attr({0}, \"{1}\", __safeUrl({2})); }});\n",
                         el_var,
                         attr_name_esc,
                         formatted
@@ -2582,7 +2598,7 @@ impl<'a> JsCodegen<'a> {
                         self,
                         sb,
                         Some(node.line),
-                        "    {0}.setAttribute(\"{1}\", {2});\n    subscribe(() => {{ {0}.setAttribute(\"{1}\", {2}); }});\n",
+                        "    __attr({0}, \"{1}\", {2});\n    subscribe(() => {{ __attr({0}, \"{1}\", {2}); }});\n",
                         el_var,
                         attr_name_esc,
                         formatted
@@ -2607,14 +2623,14 @@ impl<'a> JsCodegen<'a> {
                 sb.push_str("\", \"");
                 sb.push_str(&val_esc);
                 sb.push_str("\");\n");
-                self.line_mappings.push(node_map);
+                if self.maps { self.line_mappings.push(node_map); }
             }
         }
         if !has_href {
             sb.push_str("    ");
             sb.push_str(el_var.as_str());
             sb.push_str(".setAttribute(\"href\", \"/\");\n");
-            self.line_mappings.push(node_map);
+            if self.maps { self.line_mappings.push(node_map); }
         }
 
         emit_js!(
@@ -2626,19 +2642,19 @@ impl<'a> JsCodegen<'a> {
         );
 
         for child in &node.children {
-            let child_var = self.emit_node(sb, child);
-            sb.push_str("    ");
+            let child_var = self.emit_node(sb, child, el_var.as_str());
+            sb.push_str("    __put(");
             sb.push_str(el_var.as_str());
-            sb.push_str(".appendChild(");
+            sb.push_str(", ");
             sb.push_str(child_var.as_str());
             sb.push_str(");\n");
-            self.line_mappings.push(Some((self.src_idx, child.line.saturating_sub(1))));
+            if self.maps { self.line_mappings.push(Some((self.src_idx, child.line.saturating_sub(1)))); }
         }
 
         el_var
     }
 
-    fn emit_route_block(&mut self, sb: &mut String, node: &'a Node) -> StackVar {
+    fn emit_route_block(&mut self, sb: &mut String, node: &'a Node, parent: &str) -> StackVar {
         let route_cont = self.next_var("route_cont");
         let scope_var = self.next_var("__scope");
         let render_fn = self.next_var("__render_route");
@@ -2657,7 +2673,7 @@ impl<'a> JsCodegen<'a> {
             self,
             sb,
             Some(node.line),
-            "    const {0} = document.createElement(\"span\");\n    {0}.style.display = \"contents\";\n    const {1} = __curr_scope + \"/route_\" + (++__scope_seq);\n    let {4} = \"__init__\";\n    function {2}() {{\n      const __m = __matchRoute(\"{5}\", $route.path);\n      const __k = __m ? $route.path + \"|\" + JSON.stringify(__m) : null;\n      if (__k === {4}) return;\n      {4} = __k;\n      __clear_scope({1});\n      const {3} = __curr_scope;\n      __curr_scope = {1};\n      try {{\n        {0}.innerHTML = \"\";\n        if (__m) {{\n          $route.params = __m;\n          $params = __m;\n",
+            "    const {0} = __el({parent}, \"span\");\n    {0}.style.display = \"contents\";\n    const {1} = __rt.block();\n    let {4} = \"__init__\";\n    function {2}() {{\n      const __m = __matchRoute(\"{5}\", $route.path);\n      const __k = __m ? $route.path + \"|\" + JSON.stringify(__m) : null;\n      if (__k === {4}) {{ if (__m) $params = $route.params = __m; return __flush({1}); }}\n      {4} = __k;\n      __clear_scope({1});\n      const {3} = __rt.enter({1});\n      try {{\n        __reset({0});\n        if (__m) {{\n          $route.params = __m;\n          $params = __m;\n",
             route_cont,
             scope_var,
             render_fn,
@@ -2667,12 +2683,12 @@ impl<'a> JsCodegen<'a> {
         );
 
         for child in &node.children {
-            let child_var = self.emit_node(sb, child);
+            let child_var = self.emit_node(sb, child, route_cont.as_str());
             emit_js!(
                 self,
                 sb,
                 Some(child.line),
-                "          {}.appendChild({});\n",
+                "          __put({}, {});\n",
                 route_cont,
                 child_var
             );
@@ -2682,7 +2698,7 @@ impl<'a> JsCodegen<'a> {
             self,
             sb,
             Some(node.line),
-            "        }}\n      }} finally {{ __curr_scope = {0}; }}\n    }}\n    {1}();\n    subscribe({1});\n",
+            "        }}\n      }} finally {{ __rt.enter({0}); }}\n    }}\n    {1}();\n    subscribe({1});\n",
             prev_scope,
             render_fn
         );
@@ -2690,7 +2706,7 @@ impl<'a> JsCodegen<'a> {
         route_cont
     }
 
-    fn emit_router_switch(&mut self, sb: &mut String, node: &'a Node) -> StackVar {
+    fn emit_router_switch(&mut self, sb: &mut String, node: &'a Node, parent: &str) -> StackVar {
         let router_cont = self.next_var("router_cont");
         let scope_var = self.next_var("__scope");
         let render_fn = self.next_var("__render_router");
@@ -2707,7 +2723,7 @@ impl<'a> JsCodegen<'a> {
             self,
             sb,
             Some(node.line),
-            "    const {0} = document.createElement(\"span\");\n    {0}.style.display = \"contents\";\n    const {1} = __curr_scope + \"/router_\" + (++__scope_seq);\n    let {3} = \"__init__\";\n    function {2}() {{\n      let __matched_idx = -1;\n      let __matched_params = null;\n",
+            "    const {0} = __el({parent}, \"span\");\n    {0}.style.display = \"contents\";\n    const {1} = __rt.block();\n    let {3} = \"__init__\";\n    function {2}() {{\n      let __matched_idx = -1;\n      let __matched_params = null;\n",
             router_cont,
             scope_var,
             render_fn,
@@ -2736,7 +2752,7 @@ impl<'a> JsCodegen<'a> {
             self,
             sb,
             Some(node.line),
-            "      const __k = __matched_idx >= 0 ? __matched_idx + \"|\" + $route.path + \"|\" + JSON.stringify(__matched_params) : \"none\";\n      if (__k === {3}) return;\n      {3} = __k;\n      __clear_scope({1});\n      const {2} = __curr_scope;\n      __curr_scope = {1};\n      try {{\n        {0}.innerHTML = \"\";\n        $route.params = __matched_params || {{}};\n        $params = $route.params;\n",
+            "      const __k = __matched_idx >= 0 ? __matched_idx + \"|\" + $route.path + \"|\" + JSON.stringify(__matched_params) : \"none\";\n      if (__k === {3}) {{ $params = $route.params = __matched_params || {{}}; return __flush({1}); }}\n      {3} = __k;\n      __clear_scope({1});\n      const {2} = __rt.enter({1});\n      try {{\n        __reset({0});\n        $route.params = __matched_params || {{}};\n        $params = $route.params;\n",
             router_cont,
             scope_var,
             prev_scope,
@@ -2754,12 +2770,12 @@ impl<'a> JsCodegen<'a> {
                 idx
             );
             for child in &rnode.children {
-                let child_var = self.emit_node(sb, child);
+                let child_var = self.emit_node(sb, child, router_cont.as_str());
                 emit_js!(
                     self,
                     sb,
                     Some(child.line),
-                    "          {}.appendChild({});\n",
+                    "          __put({}, {});\n",
                     router_cont,
                     child_var
                 );
@@ -2773,7 +2789,7 @@ impl<'a> JsCodegen<'a> {
             self,
             sb,
             Some(node.line),
-            "      }} finally {{ __curr_scope = {0}; }}\n    }}\n    {1}();\n    subscribe({1});\n",
+            "      }} finally {{ __rt.enter({0}); }}\n    }}\n    {1}();\n    subscribe({1});\n",
             prev_scope,
             render_fn
         );
@@ -2786,6 +2802,7 @@ impl<'a> JsCodegen<'a> {
         sb: &mut String,
         node: &'a Node,
         comp_id: usize,
+        parent: &str,
     ) -> StackVar {
         let inst_var = self.next_var("comp");
         let props_var = self.next_var("props");
@@ -2873,12 +2890,12 @@ impl<'a> JsCodegen<'a> {
                     s_esc
                 );
                 for c in children {
-                    let cvar = self.emit_node(sb, c);
+                    let cvar = self.emit_node(sb, c, "__slot_target");
                     emit_js!(
                         self,
                         sb,
                         Some(c.line),
-                        "        __slot_target.appendChild({});\n",
+                        "        __put(__slot_target, {});\n",
                         cvar
                     );
                 }
@@ -2891,7 +2908,7 @@ impl<'a> JsCodegen<'a> {
             self,
             sb,
             Some(node.line),
-            "    const {0} = __comp_{1}({2}, {3}, {4});\n    __on_scope_cleanup(function() {{ if ({0} && {0}.destroy) {0}.destroy(); }});\n",
+            "    const {0} = __comp_{1}({2}, {3}, {4}, {parent});\n    __on_scope_cleanup(function() {{ if ({0} && {0}.destroy) {0}.destroy(); }});\n",
             inst_var,
             comp_id,
             props_var,
@@ -2932,43 +2949,27 @@ impl<'a> JsCodegen<'a> {
         comp_id: usize,
         scope_attr: Option<Cow<'a, str>>,
         src_idx: usize,
-    ) -> (String, Vec<Option<(usize, usize)>>) {
+        mut sb: &mut String,
+    ) {
         self.prepare_script_lookups();
         self.src_idx = src_idx;
         self.scope_attr = scope_attr;
         self.has_slots_context = true;
-        self.line_mappings.clear();
-        self.line_mappings.reserve(128);
-        let mut sb = String::with_capacity(2560 + self.component.root_nodes.len() * 192);
+        if self.maps { self.line_mappings.reserve(128); }
 
         emit_js!(
             self,
             &mut sb,
             None,
-            r#"  function __comp_{}(__init_props, __slots, __bindings) {{
+            r#"  function __comp_{}(__init_props, __slots, __bindings, __parent) {{
     __init_props = __init_props || {{}};
     __bindings = __bindings || {{}};
-    function __setNodeText(node, val) {{
-      if (val && typeof val.then === "function") {{
-        val.then(res => {{ node.data = res != null ? res : ""; }});
-      }} else {{
-        node.data = val != null ? val : "";
-      }}
-    }}
-    const __comp_root = document.createElement("span");
+    const __comp_root = __el(__parent, "span");
     __comp_root.style.display = "contents";
-    const __cleanups = [];
     const __mount_callbacks = [];
     const __destroy_callbacks = [];
     function onMount(fn) {{ __mount_callbacks.push(fn); }}
     function onDestroy(fn) {{ __destroy_callbacks.push(fn); }}
-    function __on_scope_cleanup(fn) {{
-      __cleanups.push({{ fn: fn, scope: __curr_scope }});
-    }}
-    let subscribers = [];
-    let __curr_scope = "root";
-    let __scope_seq = 0;
-    let __updating = false;
     let __syncing_props = false;
     function $effect(fn) {{
       let __c = null;
@@ -3044,41 +3045,14 @@ impl<'a> JsCodegen<'a> {
             r#"    }
     __recompute_derived();
 
-    function subscribe(fn) {
-      subscribers.push({ fn: fn, scope: __curr_scope });
-    }
-    function __clear_scope(prefix) {
-      for (let i = __cleanups.length - 1; i >= 0; i--) {
-        if (__cleanups[i].scope === prefix || __cleanups[i].scope.startsWith(prefix + "/")) {
-          try { __cleanups[i].fn(); } catch (_) {}
-          __cleanups.splice(i, 1);
+    const __rt = __runtime(state, __recompute_derived, function() {
+      if (!__syncing_props) {
+        for (const k in __bindings) {
+          if (Object.prototype.hasOwnProperty.call(state, k)) __bindings[k].set(state[k]);
         }
       }
-      subscribers = subscribers.filter(function(s) {
-        return s.scope !== prefix && !s.scope.startsWith(prefix + "/");
-      });
-    }
-    function update() {
-      if (__updating) return;
-      __updating = true;
-      __recompute_derived();
-      try {
-        if (!__syncing_props) {
-          for (const __bk of Object.keys(__bindings)) {
-            if (Object.prototype.hasOwnProperty.call(state, __bk)) {
-              __bindings[__bk].set(state[__bk]);
-            }
-          }
-        }
-        const snapshot = subscribers.slice();
-        for (let i = 0; i < snapshot.length; i++) {
-          snapshot[i].fn();
-        }
-      } finally {
-        __updating = false;
-      }
-    }
-
+    });
+    const { subscribe, cleanup: __on_scope_cleanup, update } = __rt;
 "#
         );
 
@@ -3111,12 +3085,12 @@ impl<'a> JsCodegen<'a> {
         }
 
         for node in &comp.root_nodes {
-            let node_var = self.emit_node(&mut sb, node);
+            let node_var = self.emit_node(&mut sb, node, "__comp_root");
             emit_js!(
                 self,
                 &mut sb,
                 Some(node.line),
-                "    __comp_root.appendChild({});\n",
+                "    __put(__comp_root, {});\n",
                 node_var
             );
         }
@@ -3138,7 +3112,7 @@ impl<'a> JsCodegen<'a> {
     return {
       el: __comp_root,
       setProp: function(k, v) {
-        if (state[k] === v) return;
+        if (Object.is(state[k], v) && (v === null || typeof v !== "object")) return;
         __syncing_props = true;
         try {
           state[k] = v;
@@ -3152,8 +3126,7 @@ impl<'a> JsCodegen<'a> {
           const df = __destroy_callbacks.pop();
           try { df(); } catch (_) {}
         }
-        __clear_scope("root");
-        subscribers = [];
+        __clear_scope(__rt.root);
       }
     };
   }
@@ -3161,8 +3134,7 @@ impl<'a> JsCodegen<'a> {
 "#
         );
 
-        let mappings = std::mem::take(&mut self.line_mappings);
-        (sb, mappings)
+
     }
 
     /// Generates unified HTML, JS bundle, and optional ECMA-426 v3 source map for a component graph.
@@ -3242,6 +3214,9 @@ impl<'a> JsCodegen<'a> {
         }
 
         let mut root_gen = JsCodegen::new(&root_loaded.component, project_name);
+        root_gen.hydrate = ssr_html.is_some();
+        root_gen.keyed = graph.components.iter().skip(1).any(|c| Self::has_keyed(&c.component.root_nodes));
+        root_gen.maps = emit_source_map;
         root_gen.expand_variant_groups = expand_groups;
         if !root_loaded.child_imports.is_empty() {
             root_gen.component_map = Some(&root_loaded.child_imports);
@@ -3261,7 +3236,7 @@ impl<'a> JsCodegen<'a> {
             &styles.processed_custom_style,
             Some(&styles.utilities_css),
             ssr_html,
-            "app.js",
+            if root_gen.router_enabled { "/app.js" } else { "app.js" },
         );
 
         let mut full_js = root_gen.generate_js();
@@ -3277,8 +3252,11 @@ impl<'a> JsCodegen<'a> {
                     full_mappings.pop();
                 }
 
+                full_js.reserve((graph.components.len() - 1) * 3072);
                 for (idx, child) in graph.components.iter().enumerate().skip(1) {
                     let mut child_gen = JsCodegen::new(&child.component, project_name);
+                    child_gen.maps = emit_source_map;
+                    child_gen.hydrate = ssr_html.is_some();
                     child_gen.expand_variant_groups = expand_groups;
                     if !child.child_imports.is_empty() {
                         child_gen.component_map = Some(&child.child_imports);
@@ -3290,13 +3268,13 @@ impl<'a> JsCodegen<'a> {
                     } else {
                         None
                     };
-                    let (cjs, cmap) = child_gen.emit_child_component_factory(idx, child_scope, idx);
-                    full_js.push_str(&cjs);
-                    full_mappings.extend(cmap);
+                    child_gen.line_mappings = full_mappings;
+                    child_gen.emit_child_component_factory(idx, child_scope, idx, &mut full_js);
+                    full_mappings = child_gen.line_mappings;
                 }
 
                 full_js.push_str("})();\n");
-                full_mappings.push(None);
+                if emit_source_map { full_mappings.push(None); }
             }
         }
 

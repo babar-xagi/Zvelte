@@ -484,6 +484,9 @@ fn validate_nodes<'a>(
                 let was_present = !scope_vars.insert(idx.as_str());
                 pushed_idx = Some((idx.as_str(), was_present));
             }
+            if let Some(key) = &node.key_name {
+                validate_expr_identifiers(key, states, funcs, scope_vars, None, false)?;
+            }
         }
 
         validate_nodes(&node.children, states, funcs, imports, scope_vars)?;

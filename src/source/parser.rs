@@ -349,7 +349,7 @@ impl<'a> Parser<'a> {
         None
     }
 
-    fn normalize_safe_literal(raw: &str) -> Option<(String, String)> {
+    fn normalize_safe_literal(raw: &str, js: bool) -> Option<(String, String)> {
         let trimmed = raw.trim();
         if trimmed.is_empty() {
             return None;
@@ -408,7 +408,7 @@ impl<'a> Parser<'a> {
             let mut out = String::with_capacity(trimmed.len() + 4);
             out.push('[');
             for (idx, item) in items.iter().enumerate() {
-                let (norm, _) = Self::normalize_safe_literal(item)?;
+                let (norm, _) = Self::normalize_safe_literal(item, js)?;
                 if idx > 0 {
                     out.push_str(", ");
                 }
@@ -427,11 +427,16 @@ impl<'a> Parser<'a> {
             out.push('{');
             for (idx, pair) in pairs.iter().enumerate() {
                 let colon = Self::find_top_level_colon(pair)?;
-                let (k_norm, k_ty) = Self::normalize_safe_literal(&pair[..colon])?;
+                let key = pair[..colon].trim();
+                let (k_norm, k_ty) = if js && Self::is_valid_ident(key) {
+                    (format!("\"{}\"", key), "string".to_string())
+                } else {
+                    Self::normalize_safe_literal(key, js)?
+                };
                 if k_ty != "string" {
                     return None;
                 }
-                let (v_norm, _) = Self::normalize_safe_literal(&pair[colon + 1..])?;
+                let (v_norm, _) = Self::normalize_safe_literal(&pair[colon + 1..], js)?;
                 if idx > 0 {
                     out.push_str(", ");
                 }
@@ -868,7 +873,7 @@ impl<'a> Parser<'a> {
                 continue;
             }
 
-            let (initial_val, type_name) = match Self::normalize_safe_literal(raw_rhs) {
+            let (initial_val, type_name) = match Self::normalize_safe_literal(raw_rhs, script.lang == ScriptLang::Js) {
                 Some(pair) => pair,
                 None => continue,
             };
@@ -1391,7 +1396,9 @@ impl<'a> Parser<'a> {
 
         let (binding_part, key_name) = if let Some(paren_idx) = rest.find('(') {
             let b = rest[..paren_idx].trim();
-            let key = rest[paren_idx + 1..].trim_end_matches(')').trim().to_string();
+            let key = rest[paren_idx + 1..].trim_end().strip_suffix(')')
+                .map(str::trim).filter(|k| !k.is_empty())
+                .ok_or_else(|| ParseError::InvalidEachSyntax(header.to_string()))?.to_string();
             (b, Some(key))
         } else {
             (rest, None)

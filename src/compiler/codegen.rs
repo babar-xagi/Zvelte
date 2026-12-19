@@ -275,16 +275,16 @@ pub fn build_project_with_config(
         let hash = unsafe { std::str::from_utf8_unchecked(&h_bytes) };
         let hashed_js = format!("app.{}.js", hash);
         let hashed_map = format!("app.{}.js.map", hash);
-        let rewritten_html = codegen_out.html.replacen(
-            "<script src=\"app.js\"></script>",
-            &format!("<script src=\"{}\"></script>", hashed_js),
-            1,
-        );
-        let rewritten_js = codegen_out.js.replacen(
-            "//# sourceMappingURL=app.js.map",
-            &format!("//# sourceMappingURL={}", hashed_map),
-            1,
-        );
+        let mut rewritten_html = codegen_out.html;
+        if let Some(i) = rewritten_html.rfind("app.js\"></script>") {
+            rewritten_html.replace_range(i..i + 6, &hashed_js);
+        }
+        let mut rewritten_js = codegen_out.js;
+        if config.build.source_maps {
+            if let Some(i) = rewritten_js.rfind("app.js.map") {
+                rewritten_js.replace_range(i..i + 10, &hashed_map);
+            }
+        }
         (rewritten_html, rewritten_js, hashed_js, hashed_map)
     } else {
         (
@@ -318,13 +318,14 @@ pub fn build_project_with_config(
     if !config.routing.prerender.is_empty() {
         let root_gen = JsCodegen::new(&graph.components[0].component, &config.project.name);
         let root_script_src = format!("/{}", js_name);
+        let mut page_ssr = root_ssr.unwrap_or_default();
         for raw_route in &config.routing.prerender {
             let route = raw_route.trim();
             let rel = route.trim_matches('/');
             if rel.is_empty() || rel.contains("..") {
                 continue;
             }
-            let page_ssr = render_graph_ssr(&graph, route, expand_groups);
+            super::ssr::render_into(&graph, route, expand_groups, &mut page_ssr);
             let mut page_html = root_gen.generate_html_with_ssr(
                 Some(&styles.base_css),
                 &styles.processed_custom_style,

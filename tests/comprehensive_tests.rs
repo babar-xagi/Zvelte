@@ -2715,6 +2715,7 @@ fn test_v040_wasm_linear_memory_allocator_and_bytecode_execution() {
                     0x0C | 0x0D | 0x10 | 0x20 | 0x21 | 0x22 | 0x23 | 0x24 => {
                         let _ = read_uleb(code, &mut pc);
                     }
+                    0xFC => { assert_eq!(&code[pc..pc+3], &[10, 0, 0]); pc += 3; }
                     0x3F | 0x40 => {
                         pc += 1;
                     }
@@ -2949,6 +2950,14 @@ fn test_v040_wasm_linear_memory_allocator_and_bytecode_execution() {
                         assert_eq!(code[pc], 0x00);
                         pc += 1;
                         stack.push(WVal::I32((self.memory.len() / 65536) as i32));
+                    }
+                    0xFC => {
+                        assert_eq!(&code[pc..pc+3], &[10, 0, 0]);
+                        pc += 3;
+                        let len = stack.pop().unwrap().as_i32() as usize;
+                        let src = stack.pop().unwrap().as_i32() as usize;
+                        let dst = stack.pop().unwrap().as_i32() as usize;
+                        self.memory.copy_within(src..src + len, dst);
                     }
                     0x40 => {
                         assert_eq!(code[pc], 0x00);

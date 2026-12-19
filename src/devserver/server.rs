@@ -6,25 +6,56 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
-use crate::compiler::codegen::build_project;
+use crate::compiler::codegen::{build_project, build_project_with_config};
 use crate::config::toml_parser::parse_app_toml;
 use crate::devserver::ws::{
     compute_ws_accept_key, extract_ws_key, read_ws_frame, write_ws_close, write_ws_pong,
     write_ws_text, WsOpcode,
 };
 
+// Sleep until the next connection or watcher tick. Linux poll wakes as
+// soon as the socket is readable, including on WSL and musl targets.
+#[cfg(target_os = "linux")]
+fn wait_for_client(listener: &TcpListener) -> std::io::Result<()> {
+    use std::os::fd::AsRawFd;
+    #[repr(C)]
+    struct PollFd { fd: i32, events: i16, revents: i16 }
+    unsafe extern "C" {
+        fn poll(fds: *mut PollFd, count: std::ffi::c_ulong, timeout_ms: i32) -> i32;
+    }
+    let mut fd = PollFd { fd: listener.as_raw_fd(), events: 1, revents: 0 };
+    // SAFETY: fd is a single initialized pollfd with a live borrowed socket.
+    if unsafe { poll(&mut fd, 1, 25) } < 0 {
+        let err = std::io::Error::last_os_error();
+        if err.kind() != std::io::ErrorKind::Interrupted { return Err(err); }
+    }
+    Ok(())
+}
+
+#[cfg(not(target_os = "linux"))]
+fn wait_for_client(_: &TcpListener) -> std::io::Result<()> {
+    std::thread::sleep(Duration::from_millis(1));
+    Ok(())
+}
+
+struct Worker {
+    process: Child,
+    stdout: BufReader<std::process::ChildStdout>,
+}
+
 pub struct DevServer {
     project_dir: PathBuf,
     host: String,
     port: u16,
     listener: TcpListener,
-    python_child: Arc<Mutex<Option<Child>>>,
+    python_child: Arc<Mutex<Option<Worker>>>,
     python_executable: String,
     entry_file: String,
     watch_paths: Vec<PathBuf>,
     hot_reload: bool,
     spa_fallback: bool,
     build_version: u64,
+    reload_clients: Vec<TcpStream>,
 }
 
 impl DevServer {
@@ -83,6 +114,7 @@ impl DevServer {
             hot_reload,
             spa_fallback: false,
             build_version: 1,
+            reload_clients: Vec::new(),
         })
     }
 
@@ -94,7 +126,7 @@ impl DevServer {
         self.build_version
     }
 
-    fn spawn_worker(&self) -> Option<Child> {
+    fn spawn_worker(&self) -> Option<Worker> {
         let worker_path = self.project_dir.join(".zvelte/dev/worker.py");
         if !worker_path.exists() {
             return None;
@@ -107,7 +139,7 @@ impl DevServer {
             if bin.is_empty() {
                 continue;
             }
-            if let Ok(child) = Command::new(bin)
+            if let Ok(mut child) = Command::new(bin)
                 .arg("-u")
                 .arg(".zvelte/dev/worker.py")
                 .current_dir(&self.project_dir)
@@ -115,7 +147,8 @@ impl DevServer {
                 .stdout(Stdio::piped())
                 .spawn()
             {
-                return Some(child);
+                let stdout = BufReader::new(child.stdout.take()?);
+                return Some(Worker { process: child, stdout });
             }
         }
         None
@@ -124,8 +157,8 @@ impl DevServer {
     fn stop_worker(&self) {
         if let Ok(mut guard) = self.python_child.lock() {
             if let Some(mut child) = guard.take() {
-                let _ = child.kill();
-                let _ = child.wait();
+                let _ = child.process.kill();
+                let _ = child.process.wait();
             }
         }
     }
@@ -153,19 +186,19 @@ impl DevServer {
         }
         *last_mtimes = current;
 
-        if let Ok(toml_src) = std::fs::read_to_string(self.project_dir.join("app.toml")) {
-            if let Ok(cfg) = parse_app_toml(&toml_src) {
+        let result = std::fs::read_to_string(self.project_dir.join("app.toml"))
+            .map_err(|e| e.to_string())
+            .and_then(|src| parse_app_toml(&src).map_err(|e| e.to_string()))
+            .and_then(|cfg| {
+                let result = build_project_with_config(&self.project_dir, &cfg, ".zvelte/dev")?;
                 if !cfg.python.executable.is_empty() {
                     self.python_executable = cfg.python.executable;
                 }
-                if !cfg.project.entry.is_empty() {
-                    self.entry_file = cfg.project.entry;
-                }
+                self.entry_file = cfg.project.entry;
                 self.hot_reload = cfg.dev.hot_reload;
-            }
-        }
-
-        match build_project(&self.project_dir, ".zvelte/dev") {
+                Ok(result)
+            });
+        match result {
             Ok(res) => {
                 if !res.watch_paths.is_empty() {
                     self.watch_paths = res.watch_paths;
@@ -174,7 +207,10 @@ impl DevServer {
                 self.spa_fallback = res.uses_routing;
                 self.build_version += 1;
                 self.stop_worker();
-                let spawned = self.spawn_worker();
+                for mut client in self.reload_clients.drain(..) {
+                    let _ = client.write_all(b"data: reload\n\n");
+                }
+                let spawned = (res.worker_bytes > 0).then(|| self.spawn_worker()).flatten();
                 if let Ok(mut guard) = self.python_child.lock() {
                     *guard = spawned;
                 }
@@ -198,7 +234,7 @@ impl DevServer {
         self.spa_fallback = init_res.uses_routing;
 
         // 2. Spawn supervised Python worker if worker.py exists
-        let spawned = self.spawn_worker();
+        let spawned = (init_res.worker_bytes > 0).then(|| self.spawn_worker()).flatten();
         let has_worker = spawned.is_some();
         if let Ok(mut guard) = self.python_child.lock() {
             *guard = spawned;
@@ -226,7 +262,7 @@ impl DevServer {
         while running.load(Ordering::SeqCst)
             && (max_requests.is_none() || req_count < max_requests.unwrap())
         {
-            if self.hot_reload && last_watch_poll.elapsed() >= Duration::from_millis(200) {
+            if self.hot_reload && last_watch_poll.elapsed() >= Duration::from_millis(50) {
                 self.check_and_reload(&mut last_mtimes);
                 last_watch_poll = Instant::now();
             }
@@ -242,7 +278,7 @@ impl DevServer {
                     }
                 }
                 Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock => {
-                    std::thread::sleep(Duration::from_millis(10));
+                    wait_for_client(&self.listener).map_err(|e| e.to_string())?;
                 }
                 Err(e) => {
                     eprintln!("  ! Accept error: {}", e);
@@ -303,7 +339,7 @@ impl DevServer {
         Ok(String::from_utf8_lossy(&req_data).into_owned())
     }
 
-    fn handle_ws_session(mut stream: TcpStream, worker_arc: Arc<Mutex<Option<Child>>>) {
+    fn handle_ws_session(mut stream: TcpStream, worker_arc: Arc<Mutex<Option<Worker>>>) {
         let _ = stream.set_read_timeout(Some(Duration::from_secs(60)));
         loop {
             let frame = match read_ws_frame(&mut stream) {
@@ -349,7 +385,7 @@ impl DevServer {
                         );
                         continue;
                     };
-                    if let Some(stdin) = child.stdin.as_mut() {
+                    if let Some(stdin) = child.process.stdin.as_mut() {
                         if stdin.write_all(trimmed.as_bytes()).is_err()
                             || stdin.write_all(b"\n").is_err()
                             || stdin.flush().is_err()
@@ -362,11 +398,13 @@ impl DevServer {
                         }
                     }
 
-                    if let Some(stdout) = child.stdout.as_mut() {
-                        let mut reader = BufReader::new(stdout);
+                    {
+                        let reader = &mut child.stdout;
                         if is_stream {
+                            let mut resp_line = String::new();
+                            let mut connected = true;
                             loop {
-                                let mut resp_line = String::new();
+                                resp_line.clear();
                                 let n = reader.read_line(&mut resp_line).unwrap_or(0);
                                 if n == 0 {
                                     break;
@@ -375,9 +413,9 @@ impl DevServer {
                                 if r.is_empty() {
                                     continue;
                                 }
-                                if write_ws_text(&mut stream, r).is_err() {
-                                    return;
-                                }
+                                // Always drain through the terminal reply before releasing
+                                // the shared worker, even after the client disconnects.
+                                if connected { connected = write_ws_text(&mut stream, r).is_ok(); }
                                 if r.contains("\"done\": true")
                                     || r.contains("\"done\":true")
                                     || r.contains("\"error\":")
@@ -408,10 +446,19 @@ impl DevServer {
     fn serve_html_file(&self, stream: &mut TcpStream, html_path: &Path) -> Result<(), String> {
         if let Ok(mut content) = std::fs::read_to_string(html_path) {
             if self.hot_reload {
-                let reload_script = r#"  <script>(function(){var v=null;setInterval(function(){fetch("/__zvelte_version").then(function(r){return r.text()}).then(function(n){if(v!==null&&v!==n){location.reload()}v=n}).catch(function(){})},500);})();</script>
-</body>"#;
-                if content.contains("</body>") {
-                    content = content.replacen("</body>", reload_script, 1);
+                let reload_script = r#"  <script>(function(){
+  const version = "__GEN__";
+  if (window.EventSource) {
+    const updates = new EventSource("/__zvelte_reload?v="+version);
+    updates.onmessage = function(){ updates.close(); location.reload(); };
+    addEventListener("pagehide",function(){updates.close();},{once:true});
+  } else {
+    setInterval(function(){fetch("/__zvelte_version").then(r=>r.text()).then(v=>{if(v!==version)location.reload()}).catch(()=>{})},500);
+  }
+})();</script>
+"#;
+                if let Some(i) = content.rfind("</body>") {
+                    content.insert_str(i, &reload_script.replace("__GEN__", &self.build_version.to_string()));
                 }
             }
             let bytes = content.as_bytes();
@@ -495,7 +542,7 @@ impl DevServer {
             };
 
             let child = guard.as_mut().unwrap();
-            if let Some(stdin) = child.stdin.as_mut() {
+            if let Some(stdin) = child.process.stdin.as_mut() {
                 stdin.write_all(payload_with_stream.as_bytes()).map_err(|e| e.to_string())?;
                 stdin.write_all(b"\n").map_err(|e| e.to_string())?;
                 stdin.flush().map_err(|e| e.to_string())?;
@@ -505,10 +552,12 @@ impl DevServer {
             stream.write_all(sse_hdr.as_bytes()).map_err(|e| e.to_string())?;
             let _ = stream.flush();
 
-            if let Some(stdout) = child.stdout.as_mut() {
-                let mut reader = BufReader::new(stdout);
+            {
+                let reader = &mut child.stdout;
+                let mut resp_line = String::new();
+                let mut connected = true;
                 loop {
-                    let mut resp_line = String::new();
+                    resp_line.clear();
                     let n = reader.read_line(&mut resp_line).unwrap_or(0);
                     if n == 0 {
                         break;
@@ -518,10 +567,7 @@ impl DevServer {
                         continue;
                     }
                     let frame = format!("data: {}\n\n", trimmed);
-                    if stream.write_all(frame.as_bytes()).is_err() {
-                        break;
-                    }
-                    let _ = stream.flush();
+                    if connected { connected = stream.write_all(frame.as_bytes()).is_ok(); }
                     if trimmed.contains("\"done\": true")
                         || trimmed.contains("\"done\":true")
                         || trimmed.contains("\"error\":")
@@ -558,15 +604,15 @@ impl DevServer {
             let req_body = req_str[body_start..].trim();
 
             let child = guard.as_mut().unwrap();
-            if let Some(stdin) = child.stdin.as_mut() {
+            if let Some(stdin) = child.process.stdin.as_mut() {
                 stdin.write_all(req_body.as_bytes()).map_err(|e| e.to_string())?;
                 stdin.write_all(b"\n").map_err(|e| e.to_string())?;
                 stdin.flush().map_err(|e| e.to_string())?;
             }
 
             let mut resp_line = String::new();
-            if let Some(stdout) = child.stdout.as_mut() {
-                let mut reader = BufReader::new(stdout);
+            {
+                let reader = &mut child.stdout;
                 let _ = reader.read_line(&mut resp_line);
             }
 
@@ -600,7 +646,24 @@ impl DevServer {
         let path = raw_path.split('?').next().unwrap_or("/");
         let dev_dir = self.project_dir.join(".zvelte/dev");
 
-        if path == "/__zvelte_version" {
+        if self.hot_reload && path == "/__zvelte_reload" {
+            stream.set_write_timeout(Some(Duration::from_millis(100))).ok();
+            stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n: ready\n\n")
+                .map_err(|e| e.to_string())?;
+            let version = raw_path.split_once("?v=").and_then(|(_, v)| v.parse::<u64>().ok());
+            if version != Some(self.build_version) {
+                let _ = stream.write_all(b"data: reload\n\n");
+            } else {
+                self.reload_clients.retain(|s| {
+                    let _ = s.set_nonblocking(true);
+                    let alive = s.peek(&mut [0]).is_err_and(|e| e.kind() == std::io::ErrorKind::WouldBlock);
+                    let _ = s.set_nonblocking(false);
+                    alive
+                });
+                if self.reload_clients.len() >= 128 { self.reload_clients.remove(0); }
+                self.reload_clients.push(stream);
+            }
+        } else if path == "/__zvelte_version" {
             let body = self.build_version.to_string();
             let header = format!(
                 "HTTP/1.1 200 OK\r\nContent-Type: text/plain; charset=utf-8\r\nCache-Control: no-store\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",

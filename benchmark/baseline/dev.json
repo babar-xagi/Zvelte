@@ -1,0 +1,162 @@
+[
+  {
+    "side": "zvelte",
+    "round": 0,
+    "order": 0,
+    "html": 5.074302999993961,
+    "mounted": 66.21923299999617,
+    "edit": 264.11643000000186,
+    "state": "0",
+    "loads": 1
+  },
+  {
+    "side": "svelte",
+    "round": 0,
+    "order": 1,
+    "html": 464.1809279999943,
+    "mounted": 667.8206280000013,
+    "edit": 57.29192800000601,
+    "state": "0",
+    "loads": 0
+  },
+  {
+    "side": "svelte",
+    "round": 1,
+    "order": 0,
+    "html": 428.4751099999994,
+    "mounted": 635.582706000001,
+    "edit": 42.8800160000028,
+    "state": "0",
+    "loads": 0
+  },
+  {
+    "side": "zvelte",
+    "round": 1,
+    "order": 1,
+    "html": 6.0658020000046236,
+    "mounted": 56.51582000000053,
+    "edit": 625.2318229999946,
+    "state": "0",
+    "loads": 1
+  },
+  {
+    "side": "zvelte",
+    "round": 2,
+    "order": 0,
+    "html": 5.126702000001387,
+    "mounted": 65.62712300000567,
+    "edit": 465.0702659999952,
+    "state": "0",
+    "loads": 1
+  },
+  {
+    "side": "svelte",
+    "round": 2,
+    "order": 1,
+    "html": 464.7989670000097,
+    "mounted": 662.2172370000044,
+    "edit": 43.0291150000121,
+    "state": "0",
+    "loads": 0
+  },
+  {
+    "side": "svelte",
+    "round": 3,
+    "order": 0,
+    "html": 431.0728539999982,
+    "mounted": 644.1785300000047,
+    "edit": 62.85316500000772,
+    "state": "0",
+    "loads": 0
+  },
+  {
+    "side": "zvelte",
+    "round": 3,
+    "order": 1,
+    "html": 5.691693999993731,
+    "mounted": 66.11752600000182,
+    "edit": 341.177714999998,
+    "state": "0",
+    "loads": 1
+  },
+  {
+    "side": "zvelte",
+    "round": 4,
+    "order": 0,
+    "html": 7.704891000001226,
+    "mounted": 71.50551899999846,
+    "edit": 185.70729000000574,
+    "state": "0",
+    "loads": 1
+  },
+  {
+    "side": "svelte",
+    "round": 4,
+    "order": 1,
+    "html": 640.842175999991,
+    "mounted": 837.8535539999866,
+    "edit": 57.95023500001116,
+    "state": "0",
+    "loads": 0
+  },
+  {
+    "side": "svelte",
+    "round": 5,
+    "order": 0,
+    "html": 439.6769029999996,
+    "mounted": 661.3703529999912,
+    "edit": 54.62743799999589,
+    "state": "0",
+    "loads": 0
+  },
+  {
+    "side": "zvelte",
+    "round": 5,
+    "order": 1,
+    "html": 5.3235940000013215,
+    "mounted": 66.93602399999509,
+    "edit": 556.1579409999977,
+    "state": "0",
+    "loads": 1
+  },
+  {
+    "side": "zvelte",
+    "round": 6,
+    "order": 0,
+    "html": 5.620101000007708,
+    "mounted": 77.92980500000704,
+    "edit": 428.3912229999987,
+    "state": "0",
+    "loads": 1
+  },
+  {
+    "side": "svelte",
+    "round": 6,
+    "order": 1,
+    "html": 439.1018230000045,
+    "mounted": 633.2126339999959,
+    "edit": 30.53260200000659,
+    "state": "0",
+    "loads": 0
+  },
+  {
+    "side": "svelte",
+    "round": 7,
+    "order": 0,
+    "html": 447.25292400000035,
+    "mounted": 644.8464339999919,
+    "edit": 42.44760200000019,
+    "state": "0",
+    "loads": 0
+  },
+  {
+    "side": "zvelte",
+    "round": 7,
+    "order": 1,
+    "html": 4.913801000002422,
+    "mounted": 68.80950400000438,
+    "edit": 292.31321500000195,
+    "state": "0",
+    "loads": 1
+  }
+]

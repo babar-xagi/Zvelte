@@ -912,6 +912,28 @@ impl<'a> SsrCtx<'a> {
         parent_slots: Option<&BTreeMap<&'a str, (Vec<&'a Node>, FastMap<String, SsrVal>, Option<&'a str>, &'a FastMap<String, usize>)>>,
         out: &mut String,
     ) {
+        // Match client block boundaries. A local hydration mismatch is confined
+        // to this container, even when a component renders several root nodes.
+        let block = match node.node_type {
+            NodeType::Element => matches!(node.tag.as_str(), "Router" | "Route")
+                || child_imports.contains_key(&node.tag),
+            NodeType::Text | NodeType::DynamicText => false,
+            _ => true,
+        };
+        if block { out.push_str("<span style=\"display: contents;\">"); }
+        self.render_content(node, env, scope_attr, child_imports, parent_slots, out);
+        if block { out.push_str("</span>"); }
+    }
+
+    fn render_content(
+        &self,
+        node: &'a Node,
+        env: &mut FastMap<String, SsrVal>,
+        scope_attr: Option<&'a str>,
+        child_imports: &'a FastMap<String, usize>,
+        parent_slots: Option<&BTreeMap<&'a str, (Vec<&'a Node>, FastMap<String, SsrVal>, Option<&'a str>, &'a FastMap<String, usize>)>>,
+        out: &mut String,
+    ) {
         match node.node_type {
             NodeType::Text => {
                 out.push_str(&node.content);
@@ -1199,12 +1221,13 @@ pub fn render_graph_ssr(
     if graph.components.is_empty() {
         return String::new();
     }
-    let ctx = SsrCtx {
-        graph,
-        route_path,
-        expand_groups: expand_variant_groups,
-    };
     let mut out = String::with_capacity(1024);
-    ctx.render_component(0, &fast_map(), None, &mut out);
+    render_into(graph, route_path, expand_variant_groups, &mut out);
     out
+}
+
+pub(crate) fn render_into(graph: &ResolvedComponentGraph, route_path: &str, expand_groups: bool, out: &mut String) {
+    out.clear();
+    let ctx = SsrCtx { graph, route_path, expand_groups };
+    ctx.render_component(0, &fast_map(), None, out);
 }

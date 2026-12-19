@@ -1353,6 +1353,20 @@ impl<'a> FnCompiler<'a> {
                     return Ok(sig.2);
                 }
 
+                // A slice expression uses the same packed return ABI as str_pack.
+                // Forwarding an input slice requires no allocation or memory copy.
+                if self.str_params.contains(&ident) {
+                    let (ptr, _) = self.lookup_local(&format!("{}_ptr", ident)).unwrap();
+                    let (len, _) = self.lookup_local(&format!("{}_len", ident)).unwrap();
+                    self.code.push(0x20); // local.get ptr
+                    write_uleb128(&mut self.code, ptr as u64);
+                    self.code.extend_from_slice(&[0xad, 0x42, 32, 0x86]); // extend, shift by 32
+                    self.code.push(0x20); // local.get len
+                    write_uleb128(&mut self.code, len as u64);
+                    self.code.extend_from_slice(&[0xad, 0x84]); // extend, or
+                    return Ok(WasmValType::I64);
+                }
+
                 let (lidx, lty) = self
                     .lookup_local(&ident)
                     .ok_or_else(|| format!("unknown variable '{}' in wasm expression", ident))?;
@@ -1535,24 +1549,8 @@ fn build_reset_heap_body(heap_base: u32) -> Vec<u8> {
 }
 
 fn build_memcpy_body() -> Vec<u8> {
-    // fn __zvelte_memcpy(dst: i32, src: i32, len: i32)
-    // local 0 = dst, local 1 = src, local 2 = len, local 3 = i
-    let mut body = Vec::new();
-    body.extend_from_slice(&[0x01, 0x01, 0x7F]); // 1 extra i32 local (i = 0)
-    body.extend_from_slice(&[
-        0x02, 0x40, // block
-        0x03, 0x40, // loop
-        0x20, 0x03, 0x20, 0x02, 0x4F, 0x0D, 0x01, // if i >=u len { br 1 }
-        0x20, 0x00, 0x20, 0x03, 0x6A, // dst + i
-        0x20, 0x01, 0x20, 0x03, 0x6A, 0x2D, 0x00, 0x00, // mem[src + i]
-        0x3A, 0x00, 0x00, // mem[dst + i] = byte
-        0x20, 0x03, 0x41, 0x01, 0x6A, 0x21, 0x03, // i += 1
-        0x0C, 0x00, // br 0
-        0x0B, // end loop
-        0x0B, // end block
-        0x0B, // end fn
-    ]);
-    body
+    // local.get dst, src, len; memory.copy 0 0. Handles overlapping ranges.
+    vec![0x00, 0x20, 0, 0x20, 1, 0x20, 2, 0xfc, 0x0a, 0, 0, 0x0b]
 }
 
 fn scan_wasi_usage(parsed_fns: &[ParsedWasmFn]) -> (bool, bool) {

@@ -162,6 +162,18 @@ pub fn minify_html(html: &str) -> String {
 }
 
 fn push_minified_html_chunk(out: &mut String, chunk: &str) {
+    // Whitespace inside prerendered markup is part of the DOM. Dropping
+    // it would change <pre> content and misalign the hydration cursor.
+    if let Some((before, app)) = chunk.split_once("<div id=\"app\" data-zvelte-ssr=\"true\">") {
+        if let Some((content, after)) = app.rsplit_once("</div>") {
+            push_minified_html_chunk(out, before);
+            out.push_str("<div id=\"app\" data-zvelte-ssr=\"true\">");
+            out.push_str(content);
+            out.push_str("</div>\n");
+            push_minified_html_chunk(out, after);
+            return;
+        }
+    }
     for raw_line in chunk.lines() {
         let trimmed = raw_line.trim();
         if trimmed.is_empty() {
@@ -311,14 +323,14 @@ fn prune_dead_runtime_helpers<'a>(
     if dead_fns.is_empty() {
         return (
             lines.to_vec(),
-            (0..lines.len())
-                .map(|i| mappings.get(i).copied().flatten())
-                .collect(),
+            if mappings.is_empty() { Vec::new() } else {
+                (0..lines.len()).map(|i| mappings.get(i).copied().flatten()).collect()
+            },
         );
     }
 
     let mut out_lines = Vec::with_capacity(lines.len());
-    let mut out_maps = Vec::with_capacity(lines.len());
+    let mut out_maps = Vec::with_capacity(mappings.len());
     let mut skip_depth = 0i32;
 
     for (idx, &raw_line) in lines.iter().enumerate() {
@@ -338,7 +350,7 @@ fn prune_dead_runtime_helpers<'a>(
             continue;
         }
         out_lines.push(raw_line);
-        out_maps.push(mappings.get(idx).copied().flatten());
+        if !mappings.is_empty() { out_maps.push(mappings.get(idx).copied().flatten()); }
     }
 
     (out_lines, out_maps)
@@ -346,7 +358,7 @@ fn prune_dead_runtime_helpers<'a>(
 
 /// Collects all non-mangleable identifiers so generated short names never collide,
 /// and builds a deterministic mangle map for compiler-internal identifiers.
-fn build_mangle_table(lines: &[&str]) -> FastMap<String, String> {
+fn build_mangle_table<'a>(lines: &[&'a str]) -> FastMap<&'a str, String> {
     let mut existing: FastSet<&str> = fast_set();
     let mut to_mangle: Vec<&str> = Vec::new();
     let mut seen_mangle: FastSet<&str> = fast_set();
@@ -404,7 +416,7 @@ fn build_mangle_table(lines: &[&str]) -> FastMap<String, String> {
             let cand = short_ident(seq);
             seq += 1;
             if !existing.contains(cand.as_str()) {
-                map.insert(ident.to_string(), cand);
+                map.insert(ident, cand);
                 break;
             }
         }
@@ -430,25 +442,25 @@ fn regex_can_follow(prev_non_ws: Option<u8>, prev_word: &str) -> bool {
     }
 }
 
-fn minify_js_line(line: &str, mangle_map: &FastMap<String, String>) -> String {
+fn minify_js_line(line: &str, mangle_map: &FastMap<&str, String>, out: &mut String) {
     let trimmed = line.trim();
     if trimmed.is_empty() {
-        return String::new();
+        return;
     }
     if trimmed.starts_with("//# sourceMappingURL=") {
-        return trimmed.to_string();
+        out.push_str(trimmed);
+        return;
     }
     if trimmed.starts_with("//") {
-        return String::new();
+        return;
     }
 
     let bytes = trimmed.as_bytes();
     let len = bytes.len();
-    let mut out = String::with_capacity(len);
     let mut i = 0usize;
     let mut pending_space = false;
     let mut prev_non_ws: Option<u8> = None;
-    let mut prev_word = String::new();
+    let mut prev_word = "";
 
     while i < len {
         let b = bytes[i];
@@ -473,7 +485,7 @@ fn minify_js_line(line: &str, mangle_map: &FastMap<String, String>) -> String {
         }
 
         // Regex literal `/pattern/flags`
-        if b == b'/' && regex_can_follow(prev_non_ws, &prev_word) {
+        if b == b'/' && regex_can_follow(prev_non_ws, prev_word) {
             if pending_space && out.as_bytes().last().is_some_and(|&p| is_js_word(p)) {
                 out.push(' ');
             }
@@ -509,7 +521,7 @@ fn minify_js_line(line: &str, mangle_map: &FastMap<String, String>) -> String {
                 i += ch.len_utf8();
             }
             prev_non_ws = Some(b'/');
-            prev_word.clear();
+            prev_word = "";
             continue;
         }
 
@@ -540,7 +552,7 @@ fn minify_js_line(line: &str, mangle_map: &FastMap<String, String>) -> String {
                 }
             }
             prev_non_ws = Some(q);
-            prev_word.clear();
+            prev_word = "";
             continue;
         }
 
@@ -577,8 +589,7 @@ fn minify_js_line(line: &str, mangle_map: &FastMap<String, String>) -> String {
             };
             out.push_str(emitted);
             prev_non_ws = emitted.as_bytes().last().copied();
-            prev_word.clear();
-            prev_word.push_str(ident);
+            prev_word = ident;
             continue;
         }
 
@@ -598,7 +609,7 @@ fn minify_js_line(line: &str, mangle_map: &FastMap<String, String>) -> String {
             pending_space = false;
             out.push_str(num);
             prev_non_ws = num.as_bytes().last().copied();
-            prev_word.clear();
+            prev_word = "";
             continue;
         }
 
@@ -624,10 +635,8 @@ fn minify_js_line(line: &str, mangle_map: &FastMap<String, String>) -> String {
             prev_non_ws = Some(b);
             i += ch.len_utf8();
         }
-        prev_word.clear();
+        prev_word = "";
     }
-
-    out
 }
 
 /// Full JS minifier with DCE, compiler-internal identifier mangling, and token compression,
@@ -641,11 +650,13 @@ pub fn minify_js_with_mappings(
     let mangle_map = build_mangle_table(&live_lines);
 
     let mut min_js = String::with_capacity(full_js.len() * 3 / 4);
-    let mut min_maps = Vec::with_capacity(live_lines.len());
+    let mut min_maps = Vec::with_capacity(live_maps.len());
+    let mut compressed = String::with_capacity(128);
     let mut first = true;
 
     for (idx, &raw_line) in live_lines.iter().enumerate() {
-        let compressed = minify_js_line(raw_line, &mangle_map);
+        compressed.clear();
+        minify_js_line(raw_line, &mangle_map, &mut compressed);
         if compressed.is_empty() {
             continue;
         }
@@ -654,7 +665,7 @@ pub fn minify_js_with_mappings(
         }
         first = false;
         min_js.push_str(&compressed);
-        min_maps.push(live_maps[idx]);
+        if !live_maps.is_empty() { min_maps.push(live_maps[idx]); }
     }
 
     (min_js, min_maps)
