@@ -1,0 +1,15 @@
+[project]
+name = "List Lab"
+[app]
+mode = "python"
+[dev]
+host = "127.0.0.1"
+port = 4711
+hot_reload = true
+[build]
+ssr = true
+minify = true
+asset_hashing = true
+source_maps = false
+[python]
+executable = "/usr/bin/python3.14"

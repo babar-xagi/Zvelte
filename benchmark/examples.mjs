@@ -9,11 +9,14 @@ const dir=mkdtempSync(tmpdir()+'/zvelte-check-');
 const browser=await launch();
 const records=[];
 try{
-  for(const example of readdirSync('../examples').filter(n=>/^\d\d-/.test(n)).sort()){
+  const examples=readdirSync('../examples').filter(n=>/^\d\d-/.test(n)).sort();
+  assert(examples.includes('11-orders-api'));
+  for(const example of examples){
     {
-      const side='Rust',exe=process.env.ZVELTE_BIN || '../target/release/zvelte';
+      const exe=process.env.ZVELTE_BIN || '../target/release/zvelte';
+      const side=resolve(exe).split('/').includes('zigsrc') ? 'Zig' : 'Rust';
       const cwd=resolve(dir,side,example);
-      cpSync('../examples/'+example,cwd,{recursive:true,filter:p=>!['.zvelte','dist'].includes(basename(p))});
+      cpSync('../examples/'+example,cwd,{recursive:true,filter:p=>!['.zvelte','dist','.local'].includes(basename(p))&&!/\.sqlite|\.pem$/.test(p)});
       execFileSync(resolve(exe),['build'],{cwd,stdio:'pipe'});
       const page=await browser.newPage({reducedMotion:'reduce'});
       const errors=[];
@@ -37,14 +40,15 @@ try{
       if(id===8){assert.equal(await page.evaluate(()=>window.fib_wasm(10)),55)}
       if(id===9){await page.getByText('Rust Core',{exact:true}).click();assert((await text()).includes('Article: rust-core'))}
       if(id===10){assert.equal(await page.evaluate(()=>window.to_uppercase_wasm('abc')),'ABC')}
+      if(id===11)assert.match(initial,/Order ledger/);
       assert.deepEqual(errors,[],example+' '+side);
       records.push({example,side,initial,errors});
       console.log(example,side,initial.length);
       await page.close();
     }
   }
-  assert.equal(records.length,10);
-  console.log('Verified all ten examples in Chromium');
+  assert.equal(records.length,examples.length);
+  console.log('Verified',records.length,'examples in Chromium');
 }finally{
  await browser.close();
  rmSync(dir,{recursive:true,force:true});

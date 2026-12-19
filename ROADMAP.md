@@ -1,29 +1,32 @@
 # 🗺️ Zvelte progress and roadmap
 
-[Home](README.md) · [Release history](CHANGELOG.md) · [Test coverage](tests/summary.md) · [Measured results](benchmark/REPORT.md)
+[Home](README.md) · [Release history](CHANGELOG.md) · [Test coverage](tests/summary.md) · [Four-way results](benchmark/four/RESULTS.md)
 
-**Current milestone** · The CLI is at `0.4.0`. [Commit fb4a512](https://github.com/babar-xagi/Zvelte/commit/fb4a512) adds runtime and compiler work on `main`. These changes have not been tagged as a separate release.
+**Current milestone** · Both CLIs report `0.4.0`. The main branch includes the Rust and Zig servers, keyed updates, hydration, and an authenticated SQLite example. These changes have not been tagged as a separate release.
 
 ## 📍 How much is complete?
 
-The local development workflow covers **5 of 5 documented app commands**. The latest Ubuntu WSL2 run passed **53 of 53 Rust tests** and exercised **10 of 10 example apps** in Chromium. Both tested frameworks kept **1,000 of 1,000** keyed elements on reversal and reused the original prerendered button in **10 of 10** measured sessions.
+The local development workflow covers **6 documented app commands**. The latest Ubuntu WSL2 run passed **55 of 55 Cargo tests including both production integration suites** and exercised **11 of 11 example apps** in Chromium. The Zig port passed **18 unit tests** and the same **13 server checks** used by Rust. All four apps in the [browser comparison](benchmark/four/RESULTS.md) reused **1,000 of 1,000** keyed rows on reversal.
 
-Those counts describe specific checks. There is no agreed denominator for all work to reach 1.0. The two planned milestones below remain open.
+Those counts describe specific checks. There is no agreed denominator for all work to reach 1.0. Production hosting is available for testing under application-specific load.
 
 ## ✅ Available today
 
 | Area | Working behavior | Evidence |
 | --- | --- | --- |
 | Rust compiler and CLI | Scaffold, validate, build, serve locally and clean a project. Imports resolve recursively with cycle detection. | [Commands](docs/CLI_REFERENCE.md) |
+| Zig compiler and CLI | Independent build, Linux HTTPS host, Python worker pool and browser runtime | [Zig guide](zigsrc/README.md) |
 | Components and styling | State, props, slots, bindings, scoped CSS and built-in utility engines | [Component example](examples/07-components-slots/app.zvelte) |
 | Browser updates | Reuse rows by key or position, keep matching branches, release removed rows and skip unchanged simple text writes | [Browser regression tests](benchmark/checks/runtime.mjs) |
 | Routing and hydration | Build static route pages and attach handlers to matching DOM | [Router example](examples/09-v030-router-ssr-ws/app.zvelte) |
+| Production server | HTTPS, Bearer authentication, browser sessions, per-peer rate limits and queued writes | [Deployment guide](docs/PRODUCTION.md) · [SQLite orders example](examples/11-orders-api/README.md) |
 | Python integration | HTTP RPC, generator streaming, WebSocket calls and a supervised local worker | [Python API](examples/03-python-api/app.zvelte) · [Streaming](examples/08-v020-showcase/app.zvelte) |
 | Optional Rust compute | Native shared libraries, a WebAssembly subset, string and JSON transfer, and selected WASI functions | [WASM example](examples/10-v040-wasm-memory/app.zvelte) |
 | Distribution | Release build scripts, platform wheel builder and Python launcher | [Packaging script](scripts/build_wheel.py) · [Release workflow](.github/workflows/release.yml) |
 
 ## 🧪 Current limits and follow-up
 
+- **Zig coverage** · Verify additional platforms and larger deployments. The Linux host uses a thread per connection and supports fixed-length HTTP request bodies. Compiler behavior on every input has yet to be compared.
 - **Reactivity** · Updating an unrelated counter skips the 300 simple cell expressions. Changing every cell still costs work. The latest full-grid median was 158.65 µs in Zvelte and 141.33 µs in Svelte, with overlapping ranges.
 - **List cost** · The 1,000-row append improved from 20.70 to 0.92 ms. The compressed list app grew from 1.77 to 2.97 KiB. Test larger rows with actions, nested components and editable controls.
 - **Hydration** · Prerendering handles a subset of expressions. Structural mismatches can replace nodes. Chromium was tested. Firefox, Safari and mobile coverage remain open.
@@ -35,7 +38,7 @@ Those counts describe specific checks. There is no agreed denominator for all wo
 
 | Milestone | Status | What remains |
 | --- | --- | --- |
-| Production hosting | ⬜ Open | A `zvelte start` command, production HTTP and WebSocket serving, compressed asset caching and a multi-worker Python pool |
+| Production hosting | 🟡 Implemented locally | Both [10-minute HTTPS runs](benchmark/four/RESULTS.md) passed. Validate day-long traffic, multiple hosts, proxy configuration and recovery on each target platform |
 | Editor tooling | ⬜ Open | Language server and VS Code support for highlighting, diagnostics and completion |
 
 These are roadmap items. No release date is committed. For today's setup, follow the [user guide](docs/GETTING_STARTED.md).
@@ -49,4 +52,4 @@ These are roadmap items. No release date is committed. For today's setup, follow
 | 0.2.x | Async UI, streaming, directives, WebAssembly and the return to the Rust compiler |
 | 0.3.0 | Router, static route generation, WebSocket RPC and minification |
 | 0.4.0 | WASM memory, string and JSON support, selected WASI functions, native strings and wheel packaging |
-| Main branch | Keyed updates, DOM hydration, runtime and build optimizations, and reproducible Svelte comparisons |
+| Main branch | Rust and Zig servers, keyed DOM updates, hydration, authenticated orders API and four-way measurements |

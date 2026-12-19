@@ -11,6 +11,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 [Runtime and compiler changes](https://github.com/babar-xagi/Zvelte/commit/fb4a512) · [Progress](ROADMAP.md) · [Full measurements](benchmark/REPORT.md)
 
+### ⚡ Zig implementation and four-way verification
+
+- Restore the independent [Zig compiler and CLI](zigsrc/README.md) with keyed DOM updates, hydration, component reloads and generated Python workers.
+- Add a Linux production host using Zig, POSIX sockets and OpenSSL. It serves prebuilt assets and supports supervised workers, TLS, authentication, per-peer limits and serialized writes.
+- Verify the same orders API on Rust and Zig. Both servers passed eight production and five security checks. All eleven examples ran in Chromium.
+- Publish [four-way results](benchmark/four/RESULTS.md) and an [offline report](benchmark/zvelte-reflex-nextjs.html) with both HTTPS runs, browser and API measurements, raw timings and reproduction files.
+
+### 🚀 Production backend
+
+- Add native TLS, authenticated API keys, HTTPS browser sessions, per-IP request limits and per-message WebSocket checks.
+- Add a [SQLite ledger](examples/11-orders-api/README.md) with five RPC methods, row ownership, version checks, audit entries and cascading deletes. The new `--serialize` option queues selected write calls across Python workers.
+
+- Serve prebuilt apps with [`zvelte start`](docs/PRODUCTION.md), cached gzip assets, health checks and an explicit RPC allowlist.
+- Run multiple supervised Python workers behind a Rust HTTP, streaming and WebSocket server. Bound request sizes, queue depth and execution time.
+- Fall back to HTTP only when a WebSocket connection cannot be established. A failed response after sending no longer triggers an automatic repeat call.
+- Build with `--no-default-features` to omit the new server dependencies.
+
 ### ⚡ Browser behavior
 
 - Keyed lists keep matching DOM nodes through insertions and reordering. Unkeyed lists reuse positions. Removing a row runs its cleanup callbacks.

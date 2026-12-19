@@ -2,6 +2,8 @@
 
 [Project overview](../summary.md) · [Examples](../examples/summary.md) · [Verification report](../tests/summary.md)
 
+This guide covers the default Rust implementation. For the independent Zig compiler and Linux host, use the [Zig source guide](../zigsrc/README.md#code-map).
+
 Start with [`main.rs`](main.rs). It passes command-line arguments to `zvelte::run`, exported by [`lib.rs`](lib.rs). The [command dispatcher](cli/args.rs) chooses the operation. The central build function is [`build_project_with_config`](compiler/codegen.rs), shared by the release build and the development server.
 
 ## 🏗️ From source to output
@@ -49,6 +51,10 @@ For a Python function named `f`, the generator provides four ways to call it.
 | `f_ws_stream(..., callback)` | Same WebSocket | Chunks and a completion message |
 
 [`ws.rs`](devserver/ws.rs) implements the handshake and frame codec. WebSocket sessions run on separate threads, but access to the single worker is serialized. A long-running generator can delay another call. Reserve worker standard output for JSON and send application diagnostics to standard error.
+
+## 🚀 Production serving
+
+[`zvelte start`](server/mod.rs) binds an exact port and serves [cached public assets](server/assets.rs) from a build. [RPC handlers](server/rpc.rs) check allowed names and select HTTP, SSE or WebSocket delivery. The [access layer](server/access.rs) handles TLS, per-peer buckets, token checks and secure sessions. The [worker pool](server/pool.rs) applies queue limits, optional method serialization, deadlines and process replacement. See [deployment](../docs/PRODUCTION.md) for configuration.
 
 ## ⚡ Rendering and development behavior
 

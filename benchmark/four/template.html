@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="ur-Latn"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Rust Zvelte vs Zig Zvelte vs Reflex vs Next.js · Performance lab</title><style>@@CSS@@</style></head>
+<body>
+<header><div class="wrap mast"><a class="brand" href="#home"><svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><path d="M2 4h24L10 21h16v4H1L17 8H2z" fill="#85f3ce"/></svg> Zvelte <span>/</span> Performance lab</a><div class="date" id="date"></div></div></header>
+<main id="home">
+<div class="hero"><div class="wrap heroGrid"><div><div class="tag">FOUR-WAY BENCHMARK &nbsp; / &nbsp; WSL2</div>
+<h1>Chaar apps.<br>Ek hi workload.</h1>
+<p>Rust Zvelte, Zig Zvelte, Reflex aur Next.js ka muqabla. SQLite par orders ki API, browser mein 1,000 rows aur har test ka raw data.</p>
+<div class="links"><a class="cta" href="#db">Database results ↓</a><a href="#proof">Raw data ↗</a></div></div>
+<div id="score"></div></div></div>
+<nav><div class="wrap tabs"><a href="#db">HTTPS CRUD</a><a href="#burst">Throughput</a><a href="#ui">Browser</a><a href="#json">JSON API</a><a href="#method">Method</a><a href="#proof">Downloads</a></div></nav>
+<div class="wrap">
+<div id="legend" class="legend"></div>
+<section id="db">
+<div class="tag">01 &nbsp; / &nbsp; REAL DATABASE</div>
+<h2>10 minute ka steady load</h2>
+<p>Har app par 8 clients ne mil kar 64 requests/s schedule ki. Chaaron apps ek hi waqt chali aur har app ki alag SQLite file usi disk par thi. Yahan kam latency aur kam memory behtar hain.</p>
+<div class="kpis" id="kpis"></div>
+<div class="sectionline"><h3>Response time</h3><div class="switch" id="percentile"><button>P50</button><button aria-pressed="true">P95</button><button>P99</button></div></div>
+<div class="pair"><div class="panel" id="steady"></div><div class="panel" id="trend"></div></div>
+<div class="pair"><div class="panel" id="memory"></div><div class="panel" id="peakmem"></div></div>
+<div id="soakTable"></div>
+<p id="verdict" class="note"></p>
+<details open><summary>8 operations ka breakdown</summary><p>Har cycle mein teen items ka order create hua, phir uska total aur status check hua. Update aur delete ke saath version check aur audit entry bhi transaction mein thay. Dono list calls mein 20 records aur unke totals verify hue.</p><div id="ops"></div></details>
+</section>
+<section id="burst"><div class="tag">02 &nbsp; / &nbsp; ISOLATED RUNS</div>
+<h2>Jab clients rukay baghair requests bhejein</h2>
+<p>Ek waqt mein ek framework, 8 clients aur 3 rounds. Har round 12 seconds ka tha. Shuru hua order cycle mukammal karne ka waqt bhi rate mein shamil hai. Bars mein teen rounds ka median aur neeche sabhi runs hain.</p>
+<div class="grid" data-plots="peak_rps peak_p99 peak_p50 peak_p95"></div><div id="rounds"></div><p class="note" id="burstText"></p>
+</section>
+<details id="repeat" open hidden><summary>Dono dafa kya result aya?</summary>
+<p>Pehli dafa HTTPS test ke baad Zig ka browser client, compiler aur dev reload update kiye. Final release par poora test dobara chalaya. Zig server ka source aur Python orders worker dono dafa same thay. Upar ke numbers final run ke hain.</p>
+<div id="comparison"></div><p id="consistency" class="note"></p><p class="small">P95 har 10-minute run ki 38,400 calls per app ka hai. Req/s teen alag 12-second rounds ka median hai. Dono runs ka raw data download mein hai. Machine par doosre processes ki wajah se result badal sakta hai.</p></details>
+<section id="ui"><div class="tag">03 &nbsp; / &nbsp; CLIENT &amp; BUILD</div><h2>Browser mein kya farq para?</h2>
+<p>Har app ke liye 9 fresh Chromium sessions. Har session mein 50 counter clicks aur 5 list cycles ki timing li. DOM aur layout ready hone tak ka waqt measure hua. Monitor par pixels nazar aane ka waqt is mein shamil nahi hai.</p>
+<div class="sectionline"><h3>Browser aur JSON charts</h3><div class="switch" id="aggregate"><button aria-pressed="true">Median</button><button>P90</button></div></div>
+<p class="small">Neeche ke charts mein chhoti line P10–P90 range dikhati hai. Toggle har run ki summary par lagta hai. HTTPS charts aur tables ke numbers fixed hain.</p>
+<div class="grid" data-plots="fcp bytes build rss"></div>
+<p class="note" id="clientResult"></p><h3>1,000 rows ki list</h3><p id="reuse"></p>
+<div class="grid" data-plots="create reverse append other counter clear"></div>
+<details><summary>Page load, transfer aur JavaScript memory</summary><div class="grid" data-plots="marker load raw js initial full empty requests"></div></details>
+<details><summary>Next.js aur React.memo ka alag test</summary><p>Wohi Next.js page, ek version mein rows ke component par React.memo lagaya. 6 paired sessions liye. Ye extra test main ranking mein shamil nahi hai.</p><div class="grid" data-plots="memo_other memo_reverse memo_append"></div></details>
+</section>
+<section id="json"><div class="tag">04 &nbsp; / &nbsp; HTTP CONTROL</div><h2>Simple JSON API</h2>
+<p>Har POST par nayi local TCP connection aur 128 integers ka sum. TLS, database aur auth is control test mein band thay. Har mode mein 6 fresh launches hue. Har launch mein warm-up ke baad ek client se 100 aur phir 8 clients se kul 100 responses check hue. Har doosray round mein order ulta tha.</p>
+<h3>Production mode</h3><div class="grid" data-plots="prod_rate8 prod_tail8 prod_rate1 prod_latency8 prod_start prod_resident"></div>
+<p id="apiResult" class="note"></p><details><summary>Development server aur baqi latencies</summary><div class="grid" data-plots="rate8 tail8 rate1 latency8 start resident latency1 tail1 prod_latency1 prod_tail1"></div></details>
+<details><summary>1 worker vs 4 workers · dono Zvelte builds</summary><div class="grid" data-plots="w1_rate8 w4_rate8 w1_rate1 w4_rate1 w1_start w4_start w1_resident w4_resident"></div></details>
+</section>
+<section id="method"><div class="tag">05 &nbsp; / &nbsp; TEST DESIGN</div><h2>Ye numbers kahan tak apply hote hain?</h2>
+<div class="scroll"><table><thead><tr><th>Implementation</th><th>HTTPS server</th><th>Orders API</th><th>Browser</th></tr></thead><tbody>
+<tr><th>Rust Zvelte</th><td>Tokio · Axum · Rustls</td><td>4 Python workers, Rust write queue</td><td>Generated DOM runtime</td></tr>
+<tr><th>Zig Zvelte</th><td>Zig · POSIX C adapter · OpenSSL</td><td>4 Python workers, Zig write queue</td><td>Generated DOM runtime</td></tr>
+<tr><th>Reflex</th><td>Granian · ASGI</td><td>Starlette API transformer, 1 Python worker</td><td>Client state</td></tr>
+<tr><th>Next.js</th><td>Custom Node HTTPS host</td><td>Production Route Handler, 1 Node process</td><td>React client component</td></tr>
+</tbody></table></div>
+<div class="pair methods">
+<article><h3>Machine aur versions</h3><p id="spec"></p></article>
+<article><h3>SQLite aur security</h3><p>Har copy mein 10,000 orders, 30,000 line items, 1,000 customers aur 100 products. WAL, synchronous FULL aur foreign keys on thay. Verified local TLS 1.3, HTTP/1.1 keep-alive, Bearer token aur rate limit use hui. Steady test mein 512 aur short runs mein 10,000 req/s ki limit thi.</p></article>
+<article><h3>Barabari aur farq</h3><p>Dono Zvelte workers ki Python files bilkul same theen. Reflex ne wohi SQL functions chalaye. Next.js ne Node SQLite aur prepared statements use kiye. Reflex aur Next ke adapters ne auth aur loopback rate check kiya. SQLite versions, process count aur TLS library bhi result par asar daal sakti hain.</p></article>
+<article><h3>Measurement</h3><p>Har response ka status aur data verify hua. Latency mein driver, JSON, local transfer aur verification shamil hain. Schedule se late start hona alag count hua. Process group ki memory PSS hai. Sampling ke darmiyan koi peak miss ho sakti hai. Warm build mein CLI process aur GNU time ka overhead shamil hai. Compiler installation aur dependency download shamil nahi.</p></article>
+<article><h3>Frontend setup</h3><p>Static exports ek local gzip host se load hue. Browser ke server round trips ko alag check kiya. Benchmark Reflex ke Python state events aur Next.js server rendering ka cost measure nahi karta. Build mein Reflex export, Next.js static export aur precompiled Zvelte CLIs use hue.</p></article>
+<article><h3>Limits</h3><p>Ek WSL2 machine aur ek synthetic orders app. Client bhi isi machine par tha. Kuch short runs ke dauran doosray processes bhi CPU use kar rahe thay. Is liye chhotay farq ko final ranking na samjhein. Local load tests se public traffic, day-long reliability ya security audit ka faisla nahi ho sakta. Har phase ka winner alag ho sakta hai.</p></article>
+</div><p class="note" id="revision"></p></section>
+<section id="proof"><div class="tag">06 &nbsp; / &nbsp; EVIDENCE</div><h2>Khud verify karein</h2>
+<p>Is HTML ko offline bhi khol sakte hain. Timings ZIP mein har HTTPS request ki duration, operation, error aur schedule delay hain. Raw JSON mein environment, binary hashes, memory samples, list checks aur API timings hain.</p>
+<div class="downloads"><button data-file="csv">Summary CSV ↓</button><button data-file="json">Raw JSON ↓</button><button data-file="timings">CRUD timings ZIP ↓</button><button data-file="zip">Source + locks ZIP ↓</button><button id="print">Print / PDF</button></div>
+<details><summary>Har metric ka median</summary><div id="everything"></div></details>
+</section>
+<footer>Zvelte &nbsp; / &nbsp; Local performance lab <a href="#home">Back to top ↑</a></footer></div></main>
+<script>const DATA=@@DATA@@;</script><script>@@JS@@</script></body></html>

@@ -1,6 +1,6 @@
 # 🗄️ Archived compiler comparison · v0.2.1
 
-This page records an earlier Rust and Zig experiment. The current compiler is Rust. See the [current Zvelte vs Svelte comparison](benchmark/REPORT.md) for browser behavior and current build measurements.
+This page records an earlier Rust and Zig experiment. Rust remains the default. The independent [Zig port](zigsrc/README.md) is available again. See the [new four-way measurements](benchmark/four/RESULTS.md) for both current implementations. See the [current Zvelte vs Svelte comparison](benchmark/REPORT.md) for browser behavior and current build measurements.
 
 > [!NOTE]
 > Following these `v0.2.1` empirical 4-way benchmarks, Zvelte promoted the **deep-optimized Rust (`edition = "2024"`, `std`-only)** compiler back to the repository root ([`src/`](src/) and [`Cargo.toml`](Cargo.toml)) and removed the Zig (`0.17.1`) sources from `main` (preserved at tag [`v0.2.0`](https://github.com/babar-xagi/Zvelte/releases/tag/v0.2.0)). All 4 release binaries (`Rust opt-3`, `Rust opt-z`, `Zig ReleaseFast`, `Zig ReleaseSmall`) were verified **100% byte-for-byte identical across all 31 emitted files in all 8 examples**.

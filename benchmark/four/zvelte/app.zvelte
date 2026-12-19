@@ -1,0 +1,26 @@
+<script lang="python">
+def total(values):
+    return sum(values)
+</script>
+<script>
+let count = 0;
+let rows = [];
+function make() { rows = Array.from({length:1000},(_,i)=>i); }
+function reverse() { rows = rows.slice().reverse(); }
+function append() { rows = rows.concat(rows.length); }
+function clear() { rows = []; }
+</script>
+<main>
+<h1>List Lab</h1>
+<button id="inc" click={count++}>Increment</button>
+<output id="value">{count}</output>
+<button id="make" click={make}>Create</button>
+<button id="reverse" click={reverse}>Reverse</button>
+<button id="append" click={append}>Append</button>
+<button id="clear" click={clear}>Clear</button>
+<div id="list">{#each rows as row (row)}<div class="entry">Row {row}</div>{/each}</div>
+</main>
+<style>
+main {font:16px/20px Arial,sans-serif;width:680px;margin:20px;}
+.entry {height:20px;}
+</style>

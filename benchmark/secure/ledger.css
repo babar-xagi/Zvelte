@@ -1,0 +1,25 @@
+.dbCards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin-top:18px}
+.dbCard,.dbSelector{padding:22px;border:1px solid var(--line);border-radius:15px;background:white;min-width:0}
+.dbSelector{margin:22px 0 0;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.35fr);gap:40px;background:#e6f2ef;border-color:#cfe4e1;align-items:center}
+.dbSelector h3{margin-bottom:10px}.dbSelector .switch{width:max-content;background:#d2e4df}
+.dbSelector .small{margin-top:10px}.dbSelector .result{margin:11px 0;grid-template-columns:80px minmax(0,1fr) 91px}
+.dbSelector .track{background:#cededb;height:13px}
+.dbCard h3{font-size:19px}.dbCard svg{display:block;width:100%;margin:12px 0 2px;overflow:visible}
+.dbCard svg text{font:12px system-ui,sans-serif;fill:#45616a}
+.dbLegend{display:flex;gap:17px;flex-wrap:wrap;align-items:center}
+.dbCell{position:relative;min-width:80px;background:#f2f5f4;border-radius:4px;overflow:hidden;text-align:right}
+.dbCell i{position:absolute;left:0;background:var(--c);opacity:.18;top:0;bottom:0}
+.dbCell b{position:relative;display:block;font-weight:620;padding:5px 9px}
+.dbTable th,.dbTable td{padding:10px 13px;vertical-align:middle}.dbTable td:not(:first-child){text-align:right}
+.dbTable th:not(:first-child){text-align:right}.dbTable.ops :is(th,td):nth-child(2){text-align:left}
+.dbTable.ops th:nth-child(n+3),.dbTable.ops td:nth-child(n+3){width:17%}
+.dbTable .fw{display:inline-flex}.dbTable tbody th:first-child{min-width:124px}
+.case{background:#fff6e8;border:1px solid #eacfa5;border-radius:13px;margin-top:22px;padding:22px}
+.case h3{margin:7px 0 9px}.case .eyebrow{color:#875315}.case p{max-width:none;font-size:15px}
+.case p+p{margin-top:9px}.heroNumbers>div{min-width:0}.heroNumbers strong{overflow-wrap:anywhere}
+.smallbox{padding:15px 17px;margin-top:17px;border-radius:11px;background:#e7eeeb;max-width:none;font-size:14px}
+#ledger{padding-top:23px}#ledger .sub{font-size:22px}.dbCard p{font-size:13px;margin-top:10px}
+#evidence .downloads{gap:8px}.downloads button{font-size:13px}
+@media(max-width:800px){.dbCards,.dbSelector{grid-template-columns:1fr}.dbSelector{gap:6px}.dbCard,.dbSelector,.case{padding:17px}.dbTable{min-width:630px}.dbSelector .result{grid-template-columns:78px 1fr 86px}}
+@media(max-width:500px){.dbCard svg text{font-size:15px}.dbLegend{gap:8px 13px}.dbLegend .fw{font-size:12px}.dbCard h3{font-size:17px}.dbSelector .result{grid-template-columns:67px 1fr 80px}.dbSelector .result strong{font-size:13px}}
+@media print{.dbCard,.dbSelector,.case,.dbCards,.dbSelector .result{break-inside:avoid}.dbTable th,.dbTable td{padding:6px}.dbTable{min-width:0}.dbTable .fw{font-size:10px}.dbTable tbody th:first-child{min-width:0}.dbCell{min-width:0}.dbCards{grid-template-columns:1fr 1fr}}

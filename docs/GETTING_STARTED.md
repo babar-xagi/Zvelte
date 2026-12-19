@@ -15,7 +15,7 @@ cargo --version
 python3 --version
 ```
 
-The core compiler uses the Rust standard library. The built-in app workflow requires no Node.js installation. Node and npm are used by the separate [benchmark suite](../benchmark/README.md).
+The default Rust build includes HTTP and TLS dependencies for the production server. The built-in app workflow requires no Node.js installation. Node and npm are used by the separate [benchmark suite](../benchmark/README.md).
 
 ## 🦀 2. Build the CLI
 
@@ -30,6 +30,14 @@ zvelte --version
 ```
 
 Expect `zvelte version 0.4.0`. The current checkout also includes [unreleased improvements](../CHANGELOG.md#unreleased). To install a persistent copy, run `cargo install --locked --path .` from the repository root and ensure Cargo's bin directory is on your PATH.
+
+**Zig option on Linux or WSL2** · With [the Zig prerequisites](../zigsrc/README.md) installed, use the commands below from the checkout root in place of the Cargo build and PATH commands. The remaining app commands use whichever binary is first on your PATH.
+
+```bash
+(cd zigsrc && zig build -Doptimize=ReleaseFast -Dstrip=true)
+export PATH="$PWD/zigsrc/zig-out/bin:$PATH"
+command -v zvelte
+```
 
 **Quick check** · Run `zvelte dev examples/01-counter`. Open the URL from the terminal, increment the counter, then press **Ctrl+C** in the terminal. This app runs entirely in the browser.
 
@@ -120,6 +128,10 @@ The HTML contains prerendered markup. The hashed JavaScript file attaches listen
 > [!WARNING]
 > Keep `worker.py`, native source and libraries on the server. Source maps can include entire components. Turning maps off does not remove old files from a previous output directory. Publish only reviewed browser assets from a fresh build.
 
+### 🚀 Start the compiled Python app
+
+In the tutorial app directory, run `zvelte start --allow square --workers 2`. Open [the production build](http://127.0.0.1:3000/) and click the same buttons. Stop with **Ctrl+C**. Rebuild after edits. Review [deployment and access control](PRODUCTION.md) before allowing external traffic.
+
 ### 🌐 Preview a static app
 
 Return to the **framework repository root** for this separate example. The counter has no server calls.
@@ -129,7 +141,7 @@ zvelte build examples/01-counter
 python3 -m http.server 8080 --bind 127.0.0.1 --directory examples/01-counter/dist
 ```
 
-Visit [http://127.0.0.1:8080/](http://127.0.0.1:8080/) and click the counter. Stop the preview with **Ctrl+C**. This local preview does not implement RPC. For the tutorial's Python app, use `zvelte dev` locally. A production host and worker pool are [planned](../ROADMAP.md).
+Visit [http://127.0.0.1:8080/](http://127.0.0.1:8080/) and click the counter. Stop the preview with **Ctrl+C**. This local preview does not implement RPC. For the tutorial's Python app, use `zvelte dev` locally. Use `zvelte start` for the built app.
 
 ## 🛠️ Troubleshooting
 

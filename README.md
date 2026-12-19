@@ -1,10 +1,12 @@
-# 🦀 Zvelte
+# Zvelte 🦀 ⚡
 
-Build a reactive web interface around Python functions in a single `.zvelte` component. A Rust compiler generates HTML, CSS and browser JavaScript. A Python worker handles server calls when the app needs them.
+Zvelte is a full-stack web framework. Write the UI and optional Python server functions in a single `.zvelte` component. The compiler generates HTML, CSS and JavaScript. Browser-only apps can run on static hosting. For an API, the Zvelte server forwards calls to Python workers.
 
-[🚀 Get started](docs/GETTING_STARTED.md) · [🧩 Examples](examples/summary.md) · [📊 Benchmarks](benchmark/REPORT.md) · [🗺️ Progress](ROADMAP.md) · [📜 Changes](CHANGELOG.md)
+Choose the default [Rust implementation](src/summary.md) or the independent [Zig implementation](zigsrc/README.md). Both use the same app format and CLI commands. Each builds its own executable.
 
-**Current status** · The CLI reports `0.4.0`. The keyed DOM, hydration and compiler updates on `main` are newer than the tagged release. The development server is intended for local use.
+[🚀 Get started](docs/GETTING_STARTED.md) · [🧩 Examples](examples/summary.md) · [📊 Four-way results](benchmark/four/RESULTS.md) · [🗺️ Progress](ROADMAP.md) · [📜 Changes](CHANGELOG.md)
+
+**Current status** · Both CLIs report `0.4.0`. The production servers and runtime updates on `main` are newer than the tagged release. Use `dev` locally and `start` to serve a completed build.
 
 ## 💡 Why use Zvelte?
 
@@ -40,9 +42,21 @@ cargo build --locked --release
 
 Open the printed URL, usually [localhost on port 3000](http://127.0.0.1:3000/). Click **Compute Factorial (5!)** to see `5! = 120`. Stop the server with **Ctrl+C**.
 
+### ⚡ Try the same example with Zig
+
+On Linux or WSL2, use Zig 0.17.1, a C toolchain and OpenSSL development headers (`libssl-dev` on Ubuntu). Stop the Rust dev server first to reuse its port. From the repository root run
+
+```bash
+(cd zigsrc && zig build -Doptimize=ReleaseFast -Dstrip=true)
+./zigsrc/zig-out/bin/zvelte check examples/03-python-api
+./zigsrc/zig-out/bin/zvelte dev examples/03-python-api
+```
+
+The Zig production server currently targets Linux. See the [Zig guide](zigsrc/README.md) for its HTTP limits and tests.
+
 ### 📦 Create your own app
 
-Run these commands from the repository root. The PATH change applies to the current shell.
+Run these commands from the repository root. The PATH change selects the Rust build for this shell. For Zig, use `$PWD/zigsrc/zig-out/bin` instead of `$PWD/target/release`.
 
 ```bash
 export PATH="$PWD/target/release:$PATH"
@@ -65,7 +79,7 @@ Edit `app.zvelte` and save. A successful rebuild reloads the page and can reset 
 | HTML on first load | Prerender configured routes at build time and attach handlers to matching elements in the browser. | Prerendering evaluates a subset of expressions. Request-time server rendering is outside this workflow. |
 | A familiar Svelte-style template | Use `{#if}`, `{#each}`, bindings, props, slots and scoped CSS. The built-in compiler needs no npm install. | The Svelte toolchain has broader editor and diagnostic support. Node is needed to reproduce this repository's comparison suite. |
 
-For optional native Rust, WebAssembly, streaming and routing, see the [ten example apps](examples/summary.md). The [chatbot demo](examples/04-ai-chatbot/README.md) illustrates a Python-backed interface.
+For optional native Rust, WebAssembly, streaming and routing, see the [example apps](examples/summary.md). The [chatbot demo](examples/04-ai-chatbot/README.md) illustrates a Python-backed interface.
 
 <details>
 <summary>🖼️ Chatbot screenshot</summary>
@@ -74,7 +88,13 @@ For optional native Rust, WebAssembly, streaming and routing, see the [ten examp
 
 </details>
 
-## 📊 What changed on main?
+## 📊 What did the benchmarks show?
+
+In the [four-way benchmark](benchmark/four/RESULTS.md), Zig Zvelte had the lowest HTTPS P95 in both 10-minute runs. Rust and Zig traded places in the short throughput tests. Rust used the least sampled server memory in the final run. All four apps preserved 1,000 keyed rows on reversal.
+
+[Download or open the interactive HTML locally](benchmark/zvelte-reflex-nextjs.html) for charts, request traces and source files. The [measurement guide](benchmark/four/README.md) explains the workload and limits.
+
+### Earlier comparison with official Svelte
 
 The [runtime update](CHANGELOG.md#unreleased) passed **53 Rust tests** and browser checks across **10 example apps** on Ubuntu under WSL2. On the measured 1,000-row list, appending a row fell from 20.70 ms to 0.92 ms. All 1,000 original nodes survived reversal. The compressed list app grew from 1.77 to 2.97 KiB.
 
@@ -82,7 +102,16 @@ Official Svelte had lower median times for updating all 300 cells and for showin
 
 ## 🔐 Before deploying
 
-Browser-only apps can use static hosting. A Python app needs a server that connects browser requests to the worker. A production `zvelte start` command is still planned. Keep `worker.py`, native libraries and server sources private. Source maps can embed entire components, so review output before publishing.
+Browser-only apps can use static hosting. Run a compiled Python app with the [Rust server](docs/PRODUCTION.md) or the [Zig server](zigsrc/README.md#-running-a-production-build). From the repository root after building the CLI, try the following commands.
+
+```bash
+./target/release/zvelte build examples/03-python-api
+./target/release/zvelte start examples/03-python-api --workers 2 --allow compute_factorial,get_server_info,generate_powers
+```
+
+Only explicitly allowed methods are callable. The server caches public assets, supports HTTP, SSE and WebSocket RPC, and replaces unhealthy Python workers. Use `--tls-cert`, `--tls-key`, `--auth-file` and `--rate-limit` to protect the API. See the [authenticated SQLite orders API](examples/11-orders-api/README.md) for a working setup with transactions and per-account data. [Compare both Zvelte servers with Reflex and Next.js](benchmark/four/RESULTS.md).
+
+Keep `worker.py`, native libraries and server sources private. Source maps can embed entire components, so review output before publishing.
 
 ## 📚 Documentation
 
@@ -95,6 +124,6 @@ Browser-only apps can use static hosting. A Python app needs a server that conne
 
 ## 🧪 Contributing
 
-Run `cargo test --locked -- --test-threads=1` from the repository root. Tests use Python, local sockets and temporary app directories. For runtime changes, also run the [Chromium checks](benchmark/README.md#additional-correctness-checks).
+Run `cargo test --locked -- --test-threads=1` from the repository root. Tests use Python, local sockets and temporary app directories. For Zig, run `(cd zigsrc && zig build test --summary all)`. For runtime changes, also run the [Chromium checks](benchmark/README.md#additional-correctness-checks).
 
 **License** · MIT, as declared in [Cargo.toml](Cargo.toml).

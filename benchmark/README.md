@@ -4,6 +4,10 @@
 
 Open **[index.html](index.html)** directly in a browser. It is a self-contained report with inline [CSS](report.css), paired charts, sample ranges and an offline CSV download. [REPORT.md](REPORT.md) has the same measurements in Markdown. [METHOD.md](METHOD.md) documents the workloads and limitations.
 
+## 🔐 Rust Zvelte vs Zig Zvelte vs Reflex vs Next.js
+
+Read the [results in Markdown](four/RESULTS.md) or open the report locally. The [interactive comparison](zvelte-reflex-nextjs.html) includes a concurrent 10-minute authenticated SQLite test, isolated throughput trials, browser rendering, builds and JSON calls. Open the HTML offline to explore charts or download raw timings and source files. The [four-way guide](four/README.md) explains the fixtures, commands and limits.
+
 ## 🔁 Reproduce on Linux or WSL2
 
 Run from this directory. The recorded environment is in [data/environment.json](data/environment.json). The harness uses Python 3.11+, Cargo and rustc for Rust 2024, Node and npm, GNU `/usr/bin/time` and Playwright Chromium. The compiler binary is built from this working tree. Keep ports 4181 through 4184 free.

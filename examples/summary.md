@@ -11,7 +11,7 @@ cargo run -- check examples/01-counter
 cargo run -- dev examples/01-counter
 ```
 
-Use the URL the CLI prints. If the configured port is busy, the server tries up to nine higher ports. Examples 01 and 02 run entirely in the browser. Examples 03 through 10 use a Python worker for at least one feature.
+Use the URL the CLI prints. If the configured port is busy, the server tries up to nine higher ports. Examples 01 and 02 run entirely in the browser. Examples 03 through 10 use a Python worker for at least one feature. Example 11 uses the production server. Follow its setup guide to create the database and local credentials.
 
 | App | Port | What to try or inspect |
 | --- | ---: | --- |
@@ -25,6 +25,7 @@ Use the URL the CLI prints. If the configured port is busy, the server tries up 
 | [08 Async UI and streaming](08-v020-showcase/app.zvelte) | 3008 | Run the async task, toggle the transition box and stream tokens. Python yields the tokens while WebAssembly computes Fibonacci and a sum. |
 | [09 Router and prerendering](09-v030-router-ssr-ws/app.zvelte) | 3009 | Follow a post link, fetch metadata over WebSocket and compare the slug with `$params.slug`. [PostBadge](09-v030-router-ssr-ws/components/PostBadge.zvelte) uses props and a slot. |
 | [10 WebAssembly memory](10-v040-wasm-memory/app.zvelte) | 3010 | Enter text, wrap a JSON object and compare results with Python. The WebAssembly uppercase operation transforms ASCII letters only. |
+| [11 Orders API](11-orders-api/README.md) | 8443 | Create, read, update, list and delete account-scoped orders over HTTPS with a real SQLite database. |
 
 ## Two useful builds to inspect
 

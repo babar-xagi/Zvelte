@@ -4,6 +4,8 @@
 
 Use `zvelte --help` for the built-in command list and `zvelte --version` to check the binary. In a checkout, substitute `./target/release/zvelte` for `zvelte` after running `cargo build --locked --release`.
 
+For the [Zig build](../zigsrc/README.md) use `./zigsrc/zig-out/bin/zvelte` from the repository root. Both builds share the six app commands. Run `command -v zvelte` to identify the executable on your PATH.
+
 Except for `new`, app commands accept an optional **project directory** containing `app.toml`. If omitted, the CLI uses the current directory. The framework checkout contains separate apps in `examples/`.
 
 | Command | Example from the repository root | Effect |
@@ -12,6 +14,7 @@ Except for `new`, app commands accept an optional **project directory** containi
 | `check [dir]` | `zvelte check examples/01-counter` | Parse the config and validate the entry and imports |
 | `dev [dir]` | `zvelte dev examples/03-python-api` | Start a local server and optional worker |
 | `build [dir]` | `zvelte build examples/01-counter` | Write the configured build output |
+| `start [dir] [options]` | `zvelte start examples/01-counter` | Serve a completed build with the [production host](PRODUCTION.md) |
 | `clean [dir]` | `zvelte clean examples/01-counter` | Delete output and caches after you review their paths |
 
 ## 📦 Create and check
@@ -47,7 +50,7 @@ If the app needs Python, the server starts the generated worker. Imported compon
 | `worker.py` | Private Python worker using standard input and output |
 | Native source and `libnative.so`, `libnative.dylib` or `native.dll` | Private inputs and libraries for native calls |
 
-Review build warnings, especially for native libraries. A Python-backed build needs a server to handle RPC. The current CLI has no production `start` command.
+Review build warnings, especially for native libraries. A Python-backed build needs a server to handle RPC. The default build includes `zvelte start`. Keep the private `.zvelte-build` manifest alongside the output. Run `zvelte start --help` for worker, timeout, origin and method options. Python builds require an explicit `--allow` list. For non-loopback RPC, also set `--tls-cert`, `--tls-key`, `--auth-file` and `--rate-limit`. Use `--serialize` for methods sharing a single writer, as in the [SQLite app](../examples/11-orders-api/README.md).
 
 ## Cleanup
 
