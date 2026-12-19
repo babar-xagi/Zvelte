@@ -1,5 +1,5 @@
 //! Zvelte — A Python reactive web framework powered by a deep-optimized,
-//! zero-dependency Rust (`edition = "2024"`, `std`-only) compiler and runtime.
+//! Rust compiler and optional asynchronous production server.
 
 pub mod fast_hash;
 pub mod source;
@@ -8,6 +8,8 @@ pub mod semantic;
 pub mod compiler;
 pub mod devserver;
 pub mod cli;
+#[cfg(feature = "server")]
+pub mod server;
 
 pub use cli::run;
 

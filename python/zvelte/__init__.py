@@ -1,6 +1,6 @@
-"""Zvelte — A Python reactive web framework powered by a zero-dependency Rust core."""
+"""Zvelte — A Python reactive web framework powered by a Rust compiler and server."""
 
-from .cli import build, check, clean, dev, find_binary, new, run, version
+from .cli import build, check, clean, dev, find_binary, new, run, start, version
 
 __version__ = "0.4.0"
 __all__ = [
@@ -12,5 +12,6 @@ __all__ = [
     "check",
     "build",
     "dev",
+    "start",
     "clean",
 ]

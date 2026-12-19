@@ -39,6 +39,15 @@ import traceback
 import asyncio
 import inspect
 
+_zv_production = sys.argv[1:2] == ["--zvelte-serve"]
+_zv_output = sys.stdout
+_zv_principal = None
+def zvelte_user():
+    return _zv_principal
+
+if _zv_production:
+    sys.stdout = sys.stderr  # Keep user print() calls off the RPC channel.
+
 "#,
     );
     out.push_str(ctypes_code);
@@ -47,6 +56,15 @@ import inspect
     out.push_str(
         r#"
 # =======================================
+
+if _zv_production:
+    _zv_allowed = {}
+    for _zv_name in sys.argv[2:]:
+        _zv_func = globals().get(_zv_name)
+        if (_zv_name.startswith("_") or not inspect.isfunction(_zv_func)
+                or _zv_func.__module__ != __name__):
+            raise RuntimeError("Invalid RPC export: " + _zv_name)
+        _zv_allowed[_zv_name] = _zv_func
 
 def _invoke_callable(func, params):
     if isinstance(params, list):
@@ -60,7 +78,7 @@ def handle_rpc(payload):
     params = payload.get("params", [])
     if not method:
         return {"error": "Missing 'method' in RPC request"}
-    func = globals().get(method)
+    func = (_zv_allowed if _zv_production else globals()).get(method)
     if not func or not callable(func):
         return {"error": f"Function '{method}' not found on Python server"}
     try:
@@ -81,8 +99,15 @@ def handle_rpc(payload):
         return {"error": str(e), "traceback": traceback.format_exc()}
 
 def _emit_line(obj):
-    sys.stdout.write(json.dumps(obj) + "\n")
-    sys.stdout.flush()
+    if _zv_production:
+        if "error" in obj:
+            print(obj.get("traceback", "RPC failed"), file=sys.stderr)
+            obj = {"error": "RPC failed"}
+        line = json.dumps(obj, allow_nan=False, separators=(",", ":"))
+    else:
+        line = json.dumps(obj)
+    _zv_output.write(line + "\n")
+    _zv_output.flush()
 
 def handle_rpc_stream(payload):
     method = payload.get("method")
@@ -94,7 +119,7 @@ def handle_rpc_stream(payload):
             err["id"] = req_id
         _emit_line(err)
         return
-    func = globals().get(method)
+    func = (_zv_allowed if _zv_production else globals()).get(method)
     if not func or not callable(func):
         err = {"error": f"Function '{method}' not found on Python server"}
         if req_id is not None:
@@ -139,6 +164,11 @@ def handle_rpc_stream(payload):
         _emit_line(err)
 
 def main():
+    global _zv_principal
+    if _zv_production:
+        if "_native_lib" in globals() and _native_lib is None:
+            raise RuntimeError("Cannot load native library")
+        _emit_line({"ready": True})
     try:
         while True:
             line = sys.stdin.readline()
@@ -149,6 +179,7 @@ def main():
                 continue
             try:
                 req = json.loads(line)
+                _zv_principal = (req.get("principal") or None) if _zv_production else None
                 if req.get("stream"):
                     handle_rpc_stream(req)
                 else:
@@ -212,6 +243,12 @@ pub fn build_project_with_config(
     let out_dir = project_dir.join(output_dir_name);
     std::fs::create_dir_all(&out_dir)
         .map_err(|e| format!("failed to create output dir {:?}: {}", out_dir, e))?;
+
+    // Never let a failed rebuild or a stale worker turn into a new deployment.
+    let manifest = out_dir.join(".zvelte-build");
+    if manifest.exists() {
+        std::fs::remove_file(&manifest).map_err(|e| e.to_string())?;
+    }
 
     let mut wasm_code_parts: Vec<&str> = Vec::new();
     for loaded in &graph.components {
@@ -411,6 +448,15 @@ pub fn build_project_with_config(
                 .components
                 .iter()
                 .any(|c| JsCodegen::component_uses_routing(&c.component)));
+
+    // Only the artifacts of this build are eligible for production serving.
+    let native_ok = !has_native || native_bytes > 0;
+    let metadata = format!(
+        "zvelte-v1\n{js_name}\n{}\n{}\n{uses_routing}\n{native_ok}\n",
+        worker_bytes > 0, wasm_bytes > 0
+    );
+    std::fs::write(manifest, metadata)
+        .map_err(|e| format!("failed to write build manifest: {e}"))?;
 
     Ok(BuildResult {
         output_dir: output_dir_name.to_string(),

@@ -175,6 +175,10 @@ pub fn run(args: &[String]) -> Result<(), String> {
             }
             Ok(())
         }
+        #[cfg(feature = "server")]
+        "start" => crate::server::run(&args[2..]),
+        #[cfg(not(feature = "server"))]
+        "start" => Err("rebuild Zvelte with the server feature to use start".into()),
         "dev" => {
             let target_path = if args.len() >= 3 { &args[2] } else { "." };
             let proj_dir = Path::new(target_path);
@@ -250,6 +254,7 @@ COMMANDS:
   check [dir]      Type-check and validate component markup, state, and scripts
   build [dir]      Compile project to optimized production artifacts in dist/
   dev [dir]        Start local development server with automatic port probing & Python RPC
+  start [dir]      Serve a production build (server feature, see start --help)
   clean [dir]      Remove build outputs and caches while strictly preserving user sources
   version, -v      Print version information
   help, -h         Print this help message

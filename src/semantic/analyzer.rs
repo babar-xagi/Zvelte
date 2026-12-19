@@ -179,9 +179,10 @@ fn extract_script_functions_cow<'a>(script: &'a ScriptBlock, funcs: &mut FastSet
     for raw_line in script.code.lines() {
         let line = raw_line.trim();
         if script.lang == ScriptLang::Python {
-            let rest = line
+            // Keep indentation for Python, matching RPC wrapper generation.
+            let rest = raw_line
                 .strip_prefix("def ")
-                .or_else(|| line.strip_prefix("async def "));
+                .or_else(|| raw_line.strip_prefix("async def "));
             if let Some(r) = rest {
                 if let Some(paren_idx) = r.find('(') {
                     let fn_name = r[..paren_idx].trim();

@@ -1,0 +1,101 @@
+<script lang="python">
+import os
+import sqlite3
+from pathlib import Path
+
+def _connect():
+    path = Path(os.environ.get("ORDERS_DB", "orders.sqlite")).resolve()
+    conn = sqlite3.connect(path.as_uri() + "?mode=rw", uri=True, timeout=5, isolation_level=None)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA foreign_keys=ON")
+    conn.execute("PRAGMA synchronous=FULL")
+    if conn.execute("PRAGMA journal_mode").fetchone()[0] != "wal":
+        raise RuntimeError("Initialize orders.sqlite with init_db.py")
+    return conn
+
+_db = _connect()
+
+def _integer(value, ceiling=2147483647):
+    return type(value) is int and 0 < value <= ceiling
+
+def _write(owner, oid, action, mutation):
+    if not owner:
+        return {"error":"unauthorized"}
+    if not _integer(oid):
+        return {"error":"invalid"}
+    _db.execute("BEGIN IMMEDIATE")
+    try:
+        version = mutation()
+        if not version:
+            _db.rollback()
+            return {"error":"conflict"}
+        _db.execute("INSERT INTO audit(owner,oid,action,version) VALUES(?,?,?,?)",
+                    (owner,oid,action,version))
+        _db.commit()
+        return {"id":oid,"version":version}
+    except sqlite3.IntegrityError:
+        _db.rollback()
+        return {"error":"conflict"}
+    except BaseException:
+        _db.rollback()
+        raise
+
+def create_order(oid, customer, lines):
+    owner = zvelte_user()
+    if not _integer(customer,1000) or not isinstance(lines,list) or not 1 <= len(lines) <= 20:
+        return {"error":"invalid"}
+    if not all(isinstance(x,list) and len(x)==2 and all(_integer(v,100) for v in x) for x in lines):
+        return {"error":"invalid"}
+    def insert():
+        _db.execute("INSERT INTO orders VALUES(?,?,?,'open',1)", (owner,oid,customer))
+        for sku,qty in lines:
+            cursor = _db.execute("INSERT INTO items SELECT ?,?,id,?,price FROM products WHERE id=?",
+                                 (owner,oid,qty,sku))
+            if not cursor.rowcount:
+                return None
+        return 1
+    return _write(owner,oid,"create",insert)
+
+def get_order(oid):
+    if not _integer(oid):
+        return {"error":"invalid"}
+    row = _db.execute("""SELECT o.id,c.name,o.status,o.version,SUM(i.qty*i.price) AS cents
+        FROM orders o JOIN customers c ON c.id=o.customer
+        JOIN items i ON i.owner=o.owner AND i.oid=o.id
+        WHERE o.owner=? AND o.id=? GROUP BY o.owner,o.id""", (zvelte_user(),oid)).fetchone()
+    return dict(row) if row else {"error":"not_found"}
+
+def list_orders(status, before, limit):
+    if status not in ("open","paid","cancelled") or not _integer(before,2147483648) or not _integer(limit,50):
+        return {"error":"invalid"}
+    rows = _db.execute("""SELECT o.id,c.name,o.status,o.version,
+        (SELECT SUM(qty*price) FROM items WHERE owner=o.owner AND oid=o.id) AS cents
+        FROM orders o JOIN customers c ON c.id=o.customer
+        WHERE o.owner=? AND o.status=? AND o.id<? ORDER BY o.id DESC LIMIT ?""",
+        (zvelte_user(),status,before,limit))
+    return [dict(row) for row in rows]
+
+def update_order(oid, version, status):
+    owner = zvelte_user()
+    if not _integer(version) or status not in ("paid","cancelled"):
+        return {"error":"invalid"}
+    def update():
+        changed = _db.execute("""UPDATE orders SET status=?,version=version+1
+            WHERE owner=? AND id=? AND version=? AND status='open'""", (status,owner,oid,version))
+        return version+1 if changed.rowcount else None
+    return _write(owner,oid,"update",update)
+
+def delete_order(oid, version):
+    owner = zvelte_user()
+    if not _integer(version):
+        return {"error":"invalid"}
+    def delete():
+        changed = _db.execute("DELETE FROM orders WHERE owner=? AND id=? AND version=?", (owner,oid,version))
+        return version if changed.rowcount else None
+    return _write(owner,oid,"delete",delete)
+</script>
+
+<main>
+    <h1>Order ledger</h1>
+    <p>Use the authenticated orders API to create, read, update and delete orders.</p>
+</main>

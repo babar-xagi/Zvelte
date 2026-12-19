@@ -1068,7 +1068,9 @@ impl<'a> JsCodegen<'a> {
     fn extract_python_function_names_ref(code: &str) -> Vec<&str> {
         let mut names = Vec::new();
         for raw_line in code.lines() {
-            let line = raw_line.trim();
+            // Only module-level definitions are callable on the worker. Nested
+            // helpers can also collide with JS keywords or the runtime update().
+            let line = raw_line.trim_end();
             let rest = line
                 .strip_prefix("def ")
                 .or_else(|| line.strip_prefix("async def "));
@@ -1685,29 +1687,27 @@ impl<'a> JsCodegen<'a> {
     });
     return __zvelte_ws_ready;
   }
-  async function __zvelte_ws_rpc(method, params) {
+  async function __zvelte_ws_call(method, params, stream, onChunk) {
+    let ws;
     try {
-      const ws = await __zvelte_ws_connect();
-      const id = ++__zvelte_ws_seq;
-      return await new Promise(function(resolve, reject) {
-        __zvelte_ws_pending[id] = { resolve: resolve, reject: reject, stream: false };
-        ws.send(JSON.stringify({ id: id, method: method, params: params || [] }));
-      });
+      ws = await __zvelte_ws_connect();
     } catch (_) {
-      return await __zvelte_rpc(method, params);
+      return stream ? __zvelte_rpc_stream(method, params, onChunk) : __zvelte_rpc(method, params);
     }
+    // Once sent, a failed response must never cause a second invocation over HTTP.
+    const id = ++__zvelte_ws_seq;
+    const payload = JSON.stringify({ id, method, params: params || [], stream });
+    return new Promise(function(resolve, reject) {
+      __zvelte_ws_pending[id] = { resolve, reject, stream, acc: "", onChunk };
+      try { ws.send(payload); }
+      catch (e) { delete __zvelte_ws_pending[id]; reject(e); }
+    });
   }
-  async function __zvelte_ws_stream(method, params, onChunk) {
-    try {
-      const ws = await __zvelte_ws_connect();
-      const id = ++__zvelte_ws_seq;
-      return await new Promise(function(resolve, reject) {
-        __zvelte_ws_pending[id] = { resolve: resolve, reject: reject, stream: true, acc: "", onChunk: onChunk };
-        ws.send(JSON.stringify({ id: id, method: method, params: params || [], stream: true }));
-      });
-    } catch (_) {
-      return await __zvelte_rpc_stream(method, params, onChunk);
-    }
+  function __zvelte_ws_rpc(method, params) {
+    return __zvelte_ws_call(method, params, false);
+  }
+  function __zvelte_ws_stream(method, params, onChunk) {
+    return __zvelte_ws_call(method, params, true, onChunk);
   }
   window.__zvelte_ws_rpc = __zvelte_ws_rpc;
   window.__zvelte_ws_stream = __zvelte_ws_stream;

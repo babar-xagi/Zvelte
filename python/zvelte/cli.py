@@ -98,6 +98,40 @@ def dev(path: str | os.PathLike[str] = ".") -> int:
     return run(["dev", str(path)]).returncode
 
 
+def start(
+    path: str | os.PathLike[str] = ".",
+    *,
+    allow: Sequence[str] = (),
+    serialize: Sequence[str] = (),
+    port: int = 3000,
+    workers: int | None = None,
+    origin: str | None = None,
+    host: str | None = None,
+    tls_cert: str | os.PathLike[str] | None = None,
+    tls_key: str | os.PathLike[str] | None = None,
+    auth_file: str | os.PathLike[str] | None = None,
+    rate_limit: int | None = None,
+    burst: int | None = None,
+    timeout_ms: int | None = None,
+) -> int:
+    """Run an existing production build until shutdown."""
+    args = ["start", str(path), "--port", str(port)]
+    if allow:
+        args.extend(["--allow", ",".join(allow)])
+    if serialize:
+        args.extend(["--serialize", ",".join(serialize)])
+    if workers is not None:
+        args.extend(["--workers", str(workers)])
+    for flag, value in (
+        ("--host", host), ("--origin", origin), ("--tls-cert", tls_cert),
+        ("--tls-key", tls_key), ("--auth-file", auth_file), ("--rate-limit", rate_limit),
+        ("--burst", burst), ("--timeout-ms", timeout_ms),
+    ):
+        if value is not None:
+            args.extend([flag, str(value)])
+    return run(args).returncode
+
+
 def clean(path: str | os.PathLike[str] = ".") -> int:
     return run(["clean", str(path)]).returncode
 

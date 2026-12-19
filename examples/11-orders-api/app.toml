@@ -1,0 +1,14 @@
+[project]
+name = "Order ledger"
+entry = "app.zvelte"
+
+[app]
+mode = "python"
+
+[build]
+minify = true
+source_maps = false
+asset_hashing = true
+
+[python]
+executable = "python3"

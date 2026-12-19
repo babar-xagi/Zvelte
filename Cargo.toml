@@ -3,7 +3,7 @@ name = "zvelte"
 version = "0.4.0"
 edition = "2024"
 authors = ["Babar <babar@example.com>"]
-description = "A Python reactive web framework powered by a deep-optimized, zero-dependency Rust compiler & runtime."
+description = "A Python reactive web framework powered by a deep-optimized, Rust compiler and production server."
 license = "MIT"
 
 [lib]
@@ -24,3 +24,20 @@ strip = true
 [profile.release-small]
 inherits = "release"
 opt-level = "z"
+
+[features]
+default = ["server"]
+server = ["dep:tokio-rustls", "dep:ring", "dep:subtle", "dep:axum", "dep:flate2", "dep:hyper", "dep:hyper-util", "dep:serde", "dep:serde_json", "dep:tokio", "dep:tokio-stream"]
+
+[dependencies]
+axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "ws"], optional = true }
+flate2 = { version = "1", optional = true }
+hyper = { version = "1", features = ["server", "http1"], optional = true }
+hyper-util = { version = "0.1", features = ["tokio", "service"], optional = true }
+serde = { version = "1", features = ["derive"], optional = true }
+serde_json = { version = "1", features = ["raw_value", "arbitrary_precision"], optional = true }
+tokio = { version = "1", features = ["io-util", "macros", "net", "process", "rt-multi-thread", "signal", "sync", "time"], optional = true }
+tokio-stream = { version = "0.1", optional = true }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"], optional = true }
+ring = { version = "0.17", optional = true }
+subtle = { version = "2", optional = true }

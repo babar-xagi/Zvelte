@@ -585,6 +585,7 @@ fn test_all_repo_examples_check_and_build() {
         "08-v020-showcase",
         "09-v030-router-ssr-ws",
         "10-v040-wasm-memory",
+        "11-orders-api",
     ];
 
     for ex in examples {
@@ -611,6 +612,19 @@ fn test_all_repo_examples_check_and_build() {
             .unwrap_or_else(|e| panic!("{} failed build: {}", ex, e));
         assert!(res.html_bytes > 0);
         assert!(res.js_bytes > 0);
+        if ex == "11-orders-api" {
+            let bundle = fs::read_dir(tmp.path().join("dist")).unwrap()
+                .map(|entry| entry.unwrap().path())
+                .find(|p| p.extension().is_some_and(|ext| ext == "js"))
+                .unwrap();
+            let js = fs::read_to_string(bundle).unwrap();
+            for name in ["create_order", "get_order", "update_order", "delete_order", "list_orders"] {
+                assert!(js.contains(&format!("async function {name}(")));
+            }
+            for nested in ["insert", "update", "delete"] {
+                assert!(!js.contains(&format!("async function {nested}(")));
+            }
+        }
         if ex == "05-tailwind-dashboard" {
             assert!(
                 res.tailwind_utilities > 30,
