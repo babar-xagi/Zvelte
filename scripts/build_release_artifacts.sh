@@ -15,7 +15,7 @@ VERSION="$(sed -n 's/^version = "\([^"]*\)"/\1/p' "${ROOT_DIR}/Cargo.toml" | hea
 
 mkdir -p "${OUT_DIR}"
 
-CARGO_ARGS=(build --manifest-path "${ROOT_DIR}/Cargo.toml")
+CARGO_ARGS=(build --locked --manifest-path "${ROOT_DIR}/Cargo.toml")
 if [[ "${PROFILE}" == "release" ]]; then
   CARGO_ARGS+=(--release)
   BIN_SUBDIR="release"
@@ -61,7 +61,11 @@ esac
 
 ARCHIVE_BASE="zvelte-v${VERSION}-${LABEL}"
 if [[ "${BIN_PATH}" == *.exe ]]; then
-  python3 -c "import zipfile; z=zipfile.ZipFile('${OUT_DIR}/${ARCHIVE_BASE}.zip','w',zipfile.ZIP_DEFLATED); z.write('${BIN_PATH}','zvelte.exe'); z.close()"
+  python3 - "$BIN_PATH" "${OUT_DIR}/${ARCHIVE_BASE}.zip" <<'PYZIP'
+import sys, zipfile
+with zipfile.ZipFile(sys.argv[2], "w", zipfile.ZIP_DEFLATED) as archive:
+    archive.write(sys.argv[1], "zvelte.exe")
+PYZIP
 else
   tar -C "$(dirname "${BIN_PATH}")" -czf "${OUT_DIR}/${ARCHIVE_BASE}.tar.gz" "$(basename "${BIN_PATH}")"
 fi

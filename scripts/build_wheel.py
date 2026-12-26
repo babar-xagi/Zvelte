@@ -13,13 +13,14 @@ import base64
 import hashlib
 import os
 import platform
+import re
 import stat
 import sys
 import zipfile
 from pathlib import Path
 
 PACKAGE_NAME = "zvelte"
-PACKAGE_VERSION = "0.4.0"
+PACKAGE_VERSION = "0.5.0"
 
 
 def default_platform_tag() -> str:
@@ -49,11 +50,18 @@ def record_entry(arcname: str, data: bytes) -> str:
 def build_metadata(repo_root: Path, version: str) -> bytes:
     readme_path = repo_root / "README.md"
     readme = readme_path.read_text(encoding="utf-8") if readme_path.is_file() else ""
+    # PyPI renders the Markdown outside the repository.
+    readme = re.sub(
+        r"(!?\[[^\]\n]*\]\()((?![a-zA-Z]+:|#|/)[^()\s]+)\)",
+        lambda m: m[1] + "https://github.com/babar-xagi/Zvelte/"
+        + ("raw/" if m[1].startswith("!") else "blob/") + f"v{version}/{m[2]})",
+        readme,
+    )
     headers = [
         "Metadata-Version: 2.1",
         f"Name: {PACKAGE_NAME}",
         f"Version: {version}",
-        "Summary: A Python reactive web framework powered by a deep-optimized, zero-dependency Rust compiler & runtime.",
+        "Summary: Reactive web apps with a Rust compiler, a built-in HTTP server and optional Python functions.",
         "Home-page: https://github.com/babar-xagi/Zvelte",
         "License: MIT",
         "Requires-Python: >=3.10",

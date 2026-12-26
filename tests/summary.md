@@ -4,7 +4,7 @@
 
 **Earlier baseline** · All 53 Rust tests passed on Linux x86-64 for [fb4a512](https://github.com/babar-xagi/Zvelte/commit/fb4a512). The local toolchain was Rust 1.100.1 and Python 3.15.2. Node.js 26.15.0 was used for additional checks on generated files.
 
-The current checkout passed **55 Cargo tests** on WSL2. Two Rust tests run eight [server checks](production.py) and five [HTTPS and database checks](secure.py). The HTTPS checks require the OpenSSL CLI. Chromium verified all 11 examples, including the order ledger. The release binary also served the 1,000-row list and completed HTTP, SSE and WebSocket calls in Chromium. Run `cargo fetch --locked` before the first offline build.
+The current checkout passed **56 Cargo tests** on WSL2. Two Rust tests run eight [server checks](production.py) and five [HTTPS and database checks](secure.py). The HTTPS checks require the OpenSSL CLI. Chromium verified all 11 examples, including the order ledger. The release binary also served the 1,000-row list and completed HTTP, SSE and WebSocket calls in Chromium. Run `cargo fetch --locked` before the first offline build.
 
 ## 🔁 Repeat the main checks
 
@@ -17,13 +17,14 @@ cargo build --locked --offline --release
 PYTHONPATH=python python3 -m zvelte --version
 ```
 
-Both version commands returned `zvelte version 0.4.0`. The suite requires local loopback access even when Cargo runs offline.
+The Rust binary and Python launcher should both report `zvelte version 0.5.0`. The suite requires local loopback access even when Cargo runs offline.
 
 ## ✅ Automated coverage
 
 | Suite | Passed | What it exercises |
 | --- | ---: | --- |
 | [Library tests](../src/lib.rs) | 2 | Mixed Python/Rust parsing and analysis, JavaScript defaults and extracted state |
+| [Worker framing](../src/server/pool.rs) | 1 | LF and CRLF startup and response frames, exact size boundary, truncated input and invalid UTF-8 |
 | [Integration tests](comprehensive_tests.rs) | 48 | Configuration, parsing, validation, scaffolding, builds, cleanup, CSS, components, rendering, server protocols, native code, WebAssembly and wheel packaging |
 | [Production host](production.rs) | 2 | HTTP, SSE, WebSocket, public files, exports, parallel workers, recovery, overload, keep-alive, shutdown, serialized writes, TLS, authentication, rate limits and transaction isolation |
 | [Runtime generation tests](runtime_tests.rs) | 3 | Each-key parsing and validation, optional generated helpers and prerendered whitespace |

@@ -6,7 +6,7 @@ Choose the default [Rust implementation](src/summary.md) or the independent [Zig
 
 [🚀 Get started](docs/GETTING_STARTED.md) · [🧩 Examples](examples/summary.md) · [📊 Four-way results](benchmark/four/RESULTS.md) · [🗺️ Progress](ROADMAP.md) · [📜 Changes](CHANGELOG.md)
 
-**Current status** · Both CLIs report `0.4.0`. The production servers and runtime updates on `main` are newer than the tagged release. Use `dev` locally and `start` to serve a completed build.
+**Current status** · The Rust CLI and Python package are at `0.5.0`. The separate Zig build reports `0.4.0`. Use `dev` locally and `start` to serve a completed build.
 
 ## 💡 Why use Zvelte?
 
@@ -27,6 +27,19 @@ def square(n):
 ```
 
 Click **Count** once and the browser displays `3`. Click **Square on server** and the development server sends `3` to Python. The result becomes `9`. [Try this example step by step](docs/GETTING_STARTED.md).
+
+## 📦 Install the Python package
+
+The platform wheels bundle the Rust CLI and support Python 3.10+. In a virtual environment with a compatible wheel on PyPI, run
+
+```bash
+python -m pip install zvelte==0.5.0
+zvelte --version
+zvelte new my-app
+zvelte dev my-app
+```
+
+You can also install a matching `.whl` from [GitHub Releases](https://github.com/babar-xagi/Zvelte/releases) with `python -m pip install ./filename.whl`. If your platform has no matching wheel, build the CLI from source below.
 
 ## 🚀 Run an example
 
@@ -96,7 +109,7 @@ In the [four-way benchmark](benchmark/four/RESULTS.md), Zig Zvelte had the lowes
 
 ### Earlier comparison with official Svelte
 
-The [runtime update](CHANGELOG.md#unreleased) passed **53 Rust tests** and browser checks across **10 example apps** on Ubuntu under WSL2. On the measured 1,000-row list, appending a row fell from 20.70 ms to 0.92 ms. All 1,000 original nodes survived reversal. The compressed list app grew from 1.77 to 2.97 KiB.
+The [runtime update](CHANGELOG.md) passed **53 Rust tests** and browser checks across **10 example apps** on Ubuntu under WSL2. On the measured 1,000-row list, appending a row fell from 20.70 ms to 0.92 ms. All 1,000 original nodes survived reversal. The compressed list app grew from 1.77 to 2.97 KiB.
 
 Official Svelte had lower median times for updating all 300 cells and for showing a saved edit in development. See the [results and ranges](benchmark/REPORT.md), [interactive charts](benchmark/index.html) and [measurement protocol](benchmark/METHOD.md). To interact with the charts, open `benchmark/index.html` locally.
 

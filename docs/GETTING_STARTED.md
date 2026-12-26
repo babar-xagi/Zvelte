@@ -29,7 +29,7 @@ export PATH="$PWD/target/release:$PATH"
 zvelte --version
 ```
 
-Expect `zvelte version 0.4.0`. The current checkout also includes [unreleased improvements](../CHANGELOG.md#unreleased). To install a persistent copy, run `cargo install --locked --path .` from the repository root and ensure Cargo's bin directory is on your PATH.
+Expect `zvelte version 0.5.0` from the Rust CLI. See the [release notes](../CHANGELOG.md). To install a persistent copy, run `cargo install --locked --path .` from the repository root and ensure Cargo's bin directory is on your PATH.
 
 **Zig option on Linux or WSL2** · With [the Zig prerequisites](../zigsrc/README.md) installed, use the commands below from the checkout root in place of the Cargo build and PATH commands. The remaining app commands use whichever binary is first on your PATH.
 

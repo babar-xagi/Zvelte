@@ -2,13 +2,11 @@ name: Release Binaries & PyPI Wheels
 
 on:
   push:
-    tags:
-      - "v*"
+    tags: ["v*"]
   workflow_dispatch:
 
 permissions:
-  contents: write
-  id-token: write
+  contents: read
 
 jobs:
   build:
@@ -19,68 +17,72 @@ jobs:
         include:
           - os: ubuntu-latest
             target: x86_64-unknown-linux-musl
-            wheel_tag: musllinux_1_2_x86_64
-            musl: true
           - os: ubuntu-latest
             target: x86_64-unknown-linux-gnu
-            wheel_tag: manylinux_2_17_x86_64
-            musl: false
-          - os: ubuntu-latest
+          - os: ubuntu-24.04-arm
             target: aarch64-unknown-linux-musl
-            wheel_tag: musllinux_1_2_aarch64
-            musl: true
-            aarch64_cross: true
-          - os: macos-13
+          - os: macos-15-intel
             target: x86_64-apple-darwin
-            wheel_tag: macosx_10_15_x86_64
-            musl: false
           - os: macos-latest
             target: aarch64-apple-darwin
-            wheel_tag: macosx_11_0_arm64
-            musl: false
           - os: windows-latest
             target: x86_64-pc-windows-msvc
-            wheel_tag: win_amd64
-            musl: false
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
-
-      - name: Install Rust toolchain & target
-        uses: dtolnay/rust-toolchain@stable
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.target }}
-
-      - name: Install musl tools (Linux static builds)
-        if: matrix.musl == true
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y musl-tools
-          if [ "${{ matrix.aarch64_cross }}" = "true" ]; then
-            sudo apt-get install -y gcc-aarch64-linux-gnu
-          fi
-
-      - name: Setup Python 3.12
-        uses: actions/setup-python@v5
+      - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
 
-      - name: Build release binary & wheel
+      - name: Install native musl toolchain
+        if: endsWith(matrix.target, '-musl')
+        run: sudo apt-get update && sudo apt-get install -y musl-tools
+
+      - name: Build release archive and platform wheel
         shell: bash
         env:
-          CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER: aarch64-linux-gnu-gcc
+          TARGET: ${{ matrix.target }}
+          MACOSX_DEPLOYMENT_TARGET: ${{ matrix.os == 'macos-15-intel' && '10.15' || '11.0' }}
         run: |
-          chmod +x scripts/build_release_artifacts.sh
-          ./scripts/build_release_artifacts.sh "${{ matrix.target }}" release release-artifacts
+          set -euo pipefail
+          if [[ "$TARGET" == x86_64-unknown-linux-gnu ]]; then
+            # Use the actual glibc 2.17 baseline advertised by the wheel.
+            docker run --rm -v "$PWD:/project" -w /project \
+              -v "$(rustc --print sysroot):/rust:ro" -e TARGET \
+              quay.io/pypa/manylinux2014_x86_64 bash -ec '
+                export PATH="/rust/bin:/opt/python/cp312-cp312/bin:$PATH"
+                bash scripts/build_release_artifacts.sh "$TARGET" release release-artifacts'
+          else
+            bash scripts/build_release_artifacts.sh "$TARGET" release release-artifacts
+          fi
 
-      - name: Upload build artifacts
-        uses: actions/upload-artifact@v4
+      - name: Verify packaged CLI and release version
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m zipfile -e release-artifacts/*.whl wheel-test
+          PYTHONPATH=wheel-test python - <<'PY'
+          import os, pathlib, tomllib, zvelte
+          version = tomllib.loads(pathlib.Path("pyproject.toml").read_text())["project"]["version"]
+          assert version == zvelte.__version__
+          assert zvelte.version() == "zvelte version " + version
+          if os.environ["GITHUB_REF_TYPE"] == "tag":
+              assert os.environ["GITHUB_REF_NAME"] == "v" + version
+          print(zvelte.version(), zvelte.find_binary())
+          PY
+
+      - uses: actions/upload-artifact@v4
         with:
           name: zvelte-${{ matrix.target }}
-          path: release-artifacts/*
+          if-no-files-found: error
+          path: release-artifacts/zvelte-*
 
-  publish:
-    name: Publish GitHub Release Assets & PyPI
+  validate:
     needs: build
     runs-on: ubuntu-latest
     steps:
@@ -88,29 +90,56 @@ jobs:
         with:
           path: all-artifacts
           merge-multiple: true
-
-      - name: Generate combined SHA256SUMS.txt
+      - name: Check all six wheels and assemble checksums
         run: |
+          python -m pip install twine
           cd all-artifacts
-          rm -f SHA256SUMS.txt
+          test "$(find . -name '*.whl' | wc -l)" -eq 6
+          python -m twine check --strict *.whl
           sha256sum zvelte-* > SHA256SUMS.txt
-          cat SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: validated-release
+          path: all-artifacts/*
 
-      - name: Attach binaries & wheels to GitHub Release
-        if: startsWith(github.ref, 'refs/tags/v')
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: validate
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: validated-release
+          path: all-artifacts
+      - name: Attach archives and wheels to GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
         run: |
-          TAG="${GITHUB_REF_NAME}"
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" all-artifacts/* --clobber
-          else
-            gh release create "$TAG" all-artifacts/* --title "Zvelte $TAG" --generate-notes
-          fi
+          gh release create "$GITHUB_REF_NAME" all-artifacts/* --verify-tag \
+            --title "Zvelte $GITHUB_REF_NAME" --generate-notes
 
-      - name: Publish wheels to PyPI (when Trusted Publishing is configured)
-        if: startsWith(github.ref, 'refs/tags/v') && vars.PYPI_PUBLISH == 'true'
-        uses: pypa/gh-action-pypi-publish@release/v1
+  pypi:
+    if: startsWith(github.ref, 'refs/tags/v') && vars.PYPI_PUBLISH == 'true'
+    needs: release
+    environment: pypi
+    permissions:
+      id-token: write
+      contents: read
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
         with:
-          packages-dir: all-artifacts/
+          name: validated-release
+          path: all-artifacts
+      - name: Stage only verified wheels for PyPI
+        run: |
+          (cd all-artifacts && sha256sum -c SHA256SUMS.txt)
+          mkdir wheels
+          cp all-artifacts/*.whl wheels/
+      - uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          packages-dir: wheels/
           skip-existing: true

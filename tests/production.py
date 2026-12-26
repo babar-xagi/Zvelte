@@ -80,7 +80,7 @@ class Server(unittest.TestCase):
     @contextlib.contextmanager
     def start(self, *args):
         with subprocess.Popen([BIN, "start", "--port", "0", *args], cwd=self.root,
-                              stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True) as proc:
+                              stdout=subprocess.PIPE, text=True) as proc:
             try:
                 first = proc.stdout.readline()
                 self.assertIn("production listening", first)

@@ -7,7 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
-## Unreleased
+## [0.5.0] - 2026-12-26
+
+### 🪟 Windows and Python packaging
+
+- Accept both CRLF and LF in worker startup messages and replies. Keep the 1 MiB payload limit on both platforms.
+- Exercise the installed Rust CLI from a wheel on Linux, macOS and Windows. Verify the release version and wheel metadata before publication.
+- Separate PyPI wheel uploads from GitHub archives and checksums. The Zig build remains a separate source distribution in the repository.
 
 [Runtime and compiler changes](https://github.com/babar-xagi/Zvelte/commit/fb4a512) · [Progress](ROADMAP.md) · [Full measurements](benchmark/REPORT.md)
 

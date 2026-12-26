@@ -51,6 +51,7 @@ class SecureOrders(unittest.TestCase):
                       env={k:v for k,v in os.environ.items() if k != "ORDERS_DB"}) as proc:
             try:
                 msg = proc.stdout.readline()
+                self.assertIn("production listening", msg)
                 self.port = int(re.search(r"https://127.0.0.1:(\d+)", msg)[1])
                 self.origin = f"https://127.0.0.1:{self.port}"
                 yield

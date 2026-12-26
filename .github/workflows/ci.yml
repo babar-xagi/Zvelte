@@ -29,17 +29,20 @@ jobs:
           python-version: "3.12"
 
       - name: Run full Cargo test suite
-        run: cargo test -- --test-threads=1
+        run: cargo test --locked -- --test-threads=1
 
       - name: Build release binary
-        run: cargo build --release
+        run: cargo build --locked --release
 
       - name: Build and smoke-test PEP 427 Python wheel
         shell: bash
         run: |
           BIN="target/release/zvelte"
           if [ -f "target/release/zvelte.exe" ]; then BIN="target/release/zvelte.exe"; fi
-          python3 scripts/build_wheel.py --binary "$BIN" --out-dir /tmp/zvelte-ci-wheel
-          WHL=$(ls /tmp/zvelte-ci-wheel/zvelte-*.whl | head -n 1)
-          python3 -m zipfile -e "$WHL" /tmp/zvelte-ci-extracted
-          PYTHONPATH=/tmp/zvelte-ci-extracted python3 -m zvelte --version
+          python scripts/build_wheel.py --binary "$BIN" --out-dir ci-wheel
+          python -m pip install --no-deps ci-wheel/*.whl
+          python -m zvelte --version
+          zvelte --version
+          zvelte new ci-demo
+          zvelte check ci-demo
+          zvelte build ci-demo

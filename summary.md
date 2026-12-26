@@ -54,7 +54,7 @@ The browser needs `index.html`, `app.js` or its hashed equivalent, and any gener
 - The [changelog](CHANGELOG.md) records the return to Rust in 0.2.1, routing and WebSockets in 0.3.0, and WebAssembly memory and Python packaging in 0.4.0. [Benchmark figures](docs/BENCHMARKS.md) and the [Rust/Zig comparison](comparison.md) describe 0.2.1.
 - The [production server](docs/PRODUCTION.md) can terminate TLS and authenticate API calls. The [order ledger](examples/11-orders-api/README.md) scopes records to the verified account and serializes SQLite writes. Review the [local comparison](benchmark/zvelte-reflex-nextjs.html) and validate capacity with your own workload.
 
-**Local verification** passed 55 Cargo tests and 18 Zig unit tests. Both servers passed the same eight production checks and five security and database checks. Chromium checks exercised all 11 examples including the authenticated orders API page. See the [verification report](tests/summary.md) for scope and limitations.
+**Local verification** passed 56 Cargo tests and 18 Zig unit tests. Both servers passed the same eight production checks and five security and database checks. Chromium checks exercised all 11 examples including the authenticated orders API page. See the [verification report](tests/summary.md) for scope and limitations.
 
 ## 📚 Reference guides
 

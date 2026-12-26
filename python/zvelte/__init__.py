@@ -2,7 +2,7 @@
 
 from .cli import build, check, clean, dev, find_binary, new, run, start, version
 
-__version__ = "0.4.0"
+__version__ = "0.5.0"
 __all__ = [
     "__version__",
     "find_binary",
