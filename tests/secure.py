@@ -14,9 +14,10 @@ import sqlite3
 import ssl
 import subprocess as sp
 import sys
-import tempfile
 import time
 import unittest
+
+from server_support import temporary_project
 
 BIN = Path(sys.argv.pop()).resolve()
 EXAMPLE = Path(__file__).resolve().parents[1] / "examples/11-orders-api"
@@ -27,9 +28,7 @@ METHODS = "create_order,get_order,list_orders,update_order,delete_order"
 class SecureOrders(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        tmp = tempfile.TemporaryDirectory()
-        cls.addClassCleanup(tmp.cleanup)
-        cls.root = Path(tmp.name)
+        cls.root = temporary_project(cls.addClassCleanup)
         for name in ["app.zvelte", "app.toml", "schema.sql", "init_db.py"]:
             shutil.copyfile(EXAMPLE/name, cls.root/name)
         cfg = cls.root/"app.toml"
@@ -166,7 +165,7 @@ class SecureOrders(unittest.TestCase):
             self.assertEqual(self.rpc("delete_order",oid,1), {"error":"conflict"})
             self.assertEqual(self.rpc("delete_order",oid,2), {"id":oid,"version":2})
             self.assertEqual(self.rpc("get_order",oid), {"error":"not_found"})
-        with sqlite3.connect(self.root/"orders.sqlite") as db:
+        with contextlib.closing(sqlite3.connect(self.root/"orders.sqlite")) as db:
             self.assertEqual(db.execute("SELECT COUNT(*) FROM items WHERE oid=?", (oid,)).fetchone()[0],0)
             self.assertEqual(db.execute("SELECT action FROM audit WHERE oid=? ORDER BY seq",(oid,)).fetchall(),
                              [("create",),("update",),("delete",)])

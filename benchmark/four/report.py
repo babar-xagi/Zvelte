@@ -171,7 +171,7 @@ def render():
         for s,x in values[k].items():
             rows.writerow([field[0],k,field[1],field[2],names[s],len(x),st.median(x),pct(x,.1),pct(x,.9),min(x),max(x)])
     source={}
-    paths=sp.check_output(['git','ls-files','-co','--exclude-standard','--','benchmark/four','benchmark/secure','zigsrc','examples/11-orders-api','tests/production.py','tests/secure.py','benchmark/checks/runtime.mjs','benchmark/examples.mjs'],cwd=ROOT,text=True)
+    paths=sp.check_output(['git','ls-files','-co','--exclude-standard','--','benchmark/four','benchmark/secure','zigsrc','examples/11-orders-api','tests/production.py','tests/secure.py','tests/server_support.py','benchmark/checks/runtime.mjs','benchmark/examples.mjs'],cwd=ROOT,text=True)
     for name in paths.splitlines():
         data=(ROOT/name).read_bytes()
         assert b'-----BEGIN ' + b'PRIVATE KEY-----' not in data and os.fsencode(Path.home()) not in data,name

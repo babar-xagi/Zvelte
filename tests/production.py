@@ -11,9 +11,10 @@ import re
 import socket
 import subprocess
 import sys
-import tempfile
 import time
 import unittest
+
+from server_support import temporary_project
 
 BIN = str(Path(sys.argv.pop()).resolve())
 APP = """<script lang="python">
@@ -63,9 +64,7 @@ ALLOW = "total,sequence,fail,crash,slow,pid"
 
 class Server(unittest.TestCase):
     def setUp(self):
-        tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(tmp.cleanup)
-        self.root = Path(tmp.name)
+        self.root = temporary_project(self.addCleanup)
         (self.root / "app.toml").write_text(
             '[project]\nname="Production"\n[build]\noutput="out"\nasset_hashing=true\n'
             '[routing]\nprerender=["/about"]\n[python]\nexecutable="'
