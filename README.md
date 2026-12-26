@@ -6,7 +6,7 @@ Choose the default [Rust implementation](src/summary.md) or the independent [Zig
 
 [🚀 Get started](docs/GETTING_STARTED.md) · [🧩 Examples](examples/summary.md) · [📊 Four-way results](benchmark/four/RESULTS.md) · [🗺️ Progress](ROADMAP.md) · [📜 Changes](CHANGELOG.md)
 
-**Current status** · The Rust CLI and Python package are at `0.5.0`. The separate Zig build reports `0.4.0`. Use `dev` locally and `start` to serve a completed build.
+**Current status** · The Rust CLI and Python package are at `0.6.0`. The separate Zig build reports `0.4.0`. Use `dev` locally and `start` to serve a completed build.
 
 ## 💡 Why use Zvelte?
 
@@ -28,12 +28,31 @@ def square(n):
 
 Click **Count** once and the browser displays `3`. Click **Square on server** and the development server sends `3` to Python. The result becomes `9`. [Try this example step by step](docs/GETTING_STARTED.md).
 
+### 💬 Show a browser alert with Python syntax
+
+In Zvelte 0.6.0, put this in `app.zvelte`, run `zvelte dev` and click the button.
+
+```html
+<script lang="py">
+    def greet():
+        alert('Welcome to Svelte!')
+</script>
+
+<button onclick={greet}>click me</button>
+
+<style>
+    button { font-size: 2em; }
+</style>
+```
+
+Both compilers turn this handler into browser JavaScript. The click works offline and needs no Python worker. See the [runnable example](examples/12-python-alert/app.zvelte) and [supported syntax](docs/COMPONENT_FORMAT.md#browser-alerts). Keep backend functions in a separate `<script context="server">` block.
+
 ## 📦 Install the Python package
 
 The platform wheels bundle the Rust CLI and support Python 3.10+. In a virtual environment with a compatible wheel on PyPI, run
 
 ```bash
-python -m pip install zvelte==0.5.0
+python -m pip install zvelte==0.6.0
 zvelte --version
 zvelte new my-app
 zvelte dev my-app

@@ -28,7 +28,15 @@ function observe(node) {
   return { destroy() { window.destroyed.push(node.dataset.key); } };
 }
 </script>
+<script lang="py">
+\tdef greet() :
+\talert('Welcome to Svelte!');
+\tdef welcome(name):
+\t\talert("Hello, " + name + "!")
+</script>
 <main>
+  <button id="greet" onclick={greet}>click me</button>
+  <button id="welcome" onclick={welcome('Zvelte')}>Welcome</button>
   <button id="inc" click={count++}>+</button>
   <button id="flip" click={shown = !shown}>Toggle</button>
   <button id="reverse" click={reverse}>Reverse</button>
@@ -79,6 +87,14 @@ try {
       assert.equal(await page.locator('#typed').innerText(),'typed before startup');
     }
     const click=id=>page.evaluate(id=>document.querySelector('#'+id).click(),id);
+    const messages=[];
+    page.on('dialog',async dialog=>{
+      messages.push(dialog.message());
+      await dialog.accept();
+    });
+    await click('greet');
+    await click('welcome');
+    assert.deepEqual(messages,['Welcome to Svelte!','Hello, Zvelte!']);
     await page.evaluate(()=>{
       window.firstLi=document.querySelector("li");
       window.rows=Array.from(document.querySelectorAll('article'));

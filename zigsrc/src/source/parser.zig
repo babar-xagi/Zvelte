@@ -6,6 +6,7 @@ pub const ParseError = error{
     InvalidTag,
     MismatchedTag,
     UnterminatedScript,
+    UnsupportedPythonClient,
     UnterminatedState,
     UnterminatedStyle,
     InvalidStateDeclaration,
@@ -270,6 +271,12 @@ pub const Parser = struct {
         const raw_body = self.source[body_start..close_idx];
         self.advanceBytes((close_idx - self.pos) + "</script>".len);
 
+        if (resolved_lang == .python and (context == null or context == .client)) {
+            if (try self.pythonAlertHandlers(trimAscii(raw_body))) |js| {
+                return .{ .lang = .js, .context = .client, .code = js, .line = start_line, .col = start_col };
+            }
+            if (context == .client) return ParseError.UnsupportedPythonClient;
+        }
         return .{
             .lang = resolved_lang,
             .context = resolved_ctx,
@@ -277,6 +284,79 @@ pub const Parser = struct {
             .line = start_line,
             .col = start_col,
         };
+    }
+
+    // Only lower complete blocks of alert handlers. Never splice unvalidated
+    // Python expressions or server values into the browser bundle.
+    fn pythonAlertHandlers(self: *Parser, code: []const u8) ParseError!?[]const u8 {
+        if (std.mem.find(u8, code, "alert") == null) return null;
+        var js: std.ArrayList(u8) = .empty;
+        defer js.deinit(self.alloc);
+        var lines = std.mem.splitScalar(u8, code, '\n');
+        var param: []const u8 = "";
+        var emitted = false;
+        while (lines.next()) |raw| {
+            const line = trimAscii(raw);
+            if (line.len == 0 or line[0] == '#') continue;
+            if (std.mem.startsWith(u8, line, "def ")) {
+                if (js.items.len > 0) {
+                    if (!emitted) return null;
+                    try js.appendSlice(self.alloc, "}\n");
+                }
+                if (line[line.len - 1] != ':') return null;
+                const header = trimAscii(line[4 .. line.len - 1]);
+                const lp = std.mem.findScalar(u8, header, '(') orelse return null;
+                if (header[header.len - 1] != ')') return null;
+                const name = trimAscii(header[0..lp]);
+                param = trimAscii(header[lp + 1 .. header.len - 1]);
+                if (!clientBinding(name) or (param.len > 0 and !clientBinding(param))) return null;
+                try js.print(self.alloc, "function {s}({s}) {{\n", .{ name, param });
+                emitted = false;
+                continue;
+            }
+            if (js.items.len == 0 or (raw[0] != ' ' and raw[0] != '\t')) return null;
+            if (!std.mem.startsWith(u8, line, "alert")) return null;
+            const call = trimAscii(if (line[line.len - 1] == ';') line[5 .. line.len - 1] else line[5..]);
+            if (call.len < 2 or call[0] != '(' or call[call.len - 1] != ')') return null;
+            const expr = trimAscii(call[1 .. call.len - 1]);
+            if (!alertExpression(expr, param)) return null;
+            try js.print(self.alloc, "  window.alert({s});\n", .{expr});
+            emitted = true;
+        }
+        if (!emitted) return null;
+        try js.appendSlice(self.alloc, "}\n");
+        return try js.toOwnedSlice(self.alloc);
+    }
+
+    fn clientBinding(name: []const u8) bool {
+        const reserved = "alert window arguments eval await break case catch class const continue debugger default delete do else enum export extends false finally for function if implements import in instanceof interface let new null package private protected public return static super switch this throw true try typeof var void while with yield";
+        if (!isValidIdent(name)) return false;
+        for (name) |ch| if (!std.ascii.isAscii(ch)) return false;
+        var words = std.mem.splitScalar(u8, reserved, ' ');
+        while (words.next()) |word| if (std.mem.eql(u8, word, name)) return false;
+        return true;
+    }
+
+    fn alertExpression(expression: []const u8, param: []const u8) bool {
+        var expr = expression;
+        while (true) {
+            if (scanQuotedString(expr)) |literal| {
+                var i: usize = 1;
+                while (i < literal.end_idx) : (i += 1) {
+                    if (expr[i] == '\\') {
+                        i += 1;
+                        if (std.mem.findScalar(u8, "\\'\"nrtbfv", expr[i]) == null) return false;
+                    }
+                }
+                expr = expr[literal.end_idx + 1 ..];
+            } else if (param.len != 0 and std.mem.startsWith(u8, expr, param)) {
+                expr = expr[param.len..];
+            } else return false;
+            expr = trimAscii(expr);
+            if (expr.len == 0) return true;
+            if (expr[0] != '+') return false;
+            expr = trimAscii(expr[1..]);
+        }
     }
 
     fn scanQuotedString(s: []const u8) ?struct { end_idx: usize, quote: u8 } {
@@ -1407,4 +1487,18 @@ test "parseComponent full syntax" {
     try std.testing.expectEqualStrings("Card", comp.imports[0].name);
     try std.testing.expectEqual(@as(usize, 1), comp.props.len);
     try std.testing.expectEqualStrings("title", comp.props[0].name);
+}
+
+test "Python alert handlers stay in the browser and respect explicit server context" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const alloc = arena.allocator();
+    const source = "<script lang='py'>\r\n\tdef greet() :\r\n\talert('Welcome to Svelte!');\r\n</script>" ++
+        "<script lang='py' context='server'>def hello():\n  alert('server')</script>" ++
+        "<script lang='python'>def api():\n  alert('x'); run('payload')</script>";
+    const comp = try parseComponent(alloc, source);
+    try std.testing.expect(comp.scripts[0].context == .client and comp.scripts[0].lang == .js);
+    try std.testing.expect(std.mem.find(u8, comp.scripts[0].code, "window.alert('Welcome to Svelte!');") != null);
+    try std.testing.expect(comp.scripts[1].context == .server and comp.scripts[2].context == .server);
+    try std.testing.expectError(ParseError.UnsupportedPythonClient, parseComponent(alloc, "<script lang='py' context='client'>def show():\n  alert(secret)</script>"));
 }

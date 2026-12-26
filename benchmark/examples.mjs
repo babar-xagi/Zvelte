@@ -33,7 +33,20 @@ try{
       const text=()=>page.locator('body').innerText();
       const initial=(await text()).replace(/\s+/g,' ').trim();
       const id=Number(example.slice(0,2));
-      assert(initial.length>30);
+      if(id===12){
+        assert.equal(initial,'click me');
+        const button=page.getByRole('button',{name:'click me'});
+        assert.equal(await button.evaluate(el=>getComputedStyle(el).fontSize),'32px');
+        const dialogs=[],requests=[];
+        page.on('request',req=>requests.push(req.url()));
+        page.on('dialog',async dialog=>{
+          dialogs.push([dialog.type(),dialog.message()]);
+          await dialog.dismiss();
+        });
+        await button.click();
+        assert.deepEqual(dialogs,[['alert','Welcome to Svelte!']]);
+        assert.deepEqual(requests,[]);
+      }else assert(initial.length>30);
       if(id===1){await page.locator('.btn-primary').click();assert.equal(await page.locator('.value').innerText(),'1')}
       if(id===2){await page.locator('.input-task').fill('Check browser');await page.locator('.btn-add').click();assert((await text()).includes('Check browser'))}
       if(id===7){await page.getByText('Parent +5',{exact:true}).click();assert((await text()).includes('totalCount=8'))}

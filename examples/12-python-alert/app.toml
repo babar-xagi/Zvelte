@@ -1,0 +1,9 @@
+[project]
+name = "python-alert"
+entry = "app.zvelte"
+
+[dev]
+port = 3012
+
+[build]
+source_maps = false

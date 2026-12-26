@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.6.0] - 2026-12-26
+
+### 💬 Browser alerts
+
+- Compile Python-style `def` handlers that only call `alert()` into browser JavaScript in Rust and Zig. [Example 12](examples/12-python-alert/app.zvelte) shows the syntax and scoped CSS.
+- Use `context="server"` for server functions named or calling `alert`. Use `lang="py" context="client"` to catch unsupported browser code at build time.
+
+### 🪟 Windows virtual environments
+
+- Use `python` by default in new Windows projects and when the executable is omitted from `app.toml`. Existing projects can change `python3` to `python` in the [Windows setup guide](docs/WINDOWS_SETUP.md).
+
 ## [0.5.0] - 2026-12-26
 
 ### 🪟 Windows and Python packaging

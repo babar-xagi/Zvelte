@@ -2,11 +2,11 @@
 
 [Home](README.md) · [Release history](CHANGELOG.md) · [Test coverage](tests/summary.md) · [Four-way results](benchmark/four/RESULTS.md)
 
-**Current milestone** · The Rust CLI and Python package are at `0.5.0`. The Zig CLI reports `0.4.0`. Both implementations include keyed updates, hydration and a server for the authenticated SQLite example.
+**Current milestone** · The Rust CLI and Python package are at `0.6.0`. The Zig CLI reports `0.4.0`. Both implementations include keyed updates, hydration and a server for the authenticated SQLite example.
 
 ## 📍 How much is complete?
 
-The local development workflow covers **6 documented app commands**. The latest Ubuntu WSL2 run passed **56 of 56 Cargo tests including both production integration suites** and exercised **11 of 11 example apps** in Chromium. The Zig port passed **18 unit tests** and the same **13 server checks** used by Rust. All four apps in the [browser comparison](benchmark/four/RESULTS.md) reused **1,000 of 1,000** keyed rows on reversal.
+The local development workflow covers **6 documented app commands**. The latest Ubuntu WSL2 run passed **58 of 58 Cargo tests including both production integration suites** and exercised **12 of 12 example apps** in Chromium. The Zig port passed **19 unit tests** and the same **13 server checks** used by Rust. All four apps in the [browser comparison](benchmark/four/RESULTS.md) reused **1,000 of 1,000** keyed rows on reversal.
 
 Those counts describe specific checks. There is no agreed denominator for all work to reach 1.0. Production hosting is available for testing under application-specific load.
 
@@ -53,3 +53,4 @@ These are roadmap items. No release date is committed. For today's setup, follow
 | 0.3.0 | Router, static route generation, WebSocket RPC and minification |
 | 0.4.0 | WASM memory, string and JSON support, selected WASI functions, native strings and wheel packaging |
 | 0.5.0 | Rust and Zig servers, keyed DOM updates, hydration, authenticated orders API and four-way measurements |
+| 0.6.0 | Browser alert handlers in Python syntax and Windows virtual environment support for new Rust CLI projects |

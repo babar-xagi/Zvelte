@@ -111,6 +111,7 @@ source_maps = false
     assert!(!cfg.app.strict);
     assert_eq!(cfg.toolchain.rust, "0.17.1");
     assert_eq!(cfg.toolchain.python, "3.12");
+    assert_eq!(cfg.python.executable, "python3"); // Explicit settings override platform defaults.
     assert!(!cfg.python.rust_acceleration);
     assert_eq!(cfg.dev.host, "0.0.0.0");
     assert_eq!(cfg.dev.port, 8080);
@@ -156,6 +157,60 @@ name = "Color #ff0000 App"
 // =========================================================================
 // 2. Component (.zvelte) Parser Tests
 // =========================================================================
+
+#[test]
+fn test_python_browser_handlers() {
+    let source = "<script lang=\"py\">\r\n\tdef greet() :\r\n\talert('Welcome to Svelte!');\r\n</script>\r\n<button onclick={greet}>click me</button>";
+    let component = parse_component(source).unwrap();
+    let script = &component.scripts[0];
+    assert_eq!(script.context, ScriptContext::Client);
+    assert_eq!(script.lang, ScriptLang::Js);
+    assert!(script.code.contains("window.alert('Welcome to Svelte!');"));
+
+    let mixed = parse_component(
+        r#"
+        <script lang="python" context="client">
+            # Browser events
+            def hello(name):
+                alert("Hi " + name)
+            def goodbye():
+                alert('See you!')
+        </script>
+        <script lang="py" context="server">
+            def backend():
+                alert("server only")
+        </script>
+    "#,
+    )
+    .unwrap();
+    assert!(mixed.scripts[0].code.contains("function hello(name)"));
+    assert!(mixed.scripts[0].code.contains("function goodbye()"));
+    assert_eq!(mixed.scripts[1].context, ScriptContext::Server);
+    assert!(mixed.scripts[1].code.starts_with("def backend"));
+}
+
+#[test]
+fn test_python_browser_handlers_do_not_forward_server_expressions() {
+    for body in [
+        "import os\ndef show():\n    alert('Hello')",
+        "def show():\n    alert('Hello')\n    return secret",
+        "def show():\n    alert(os.getenv('SECRET'))",
+        "def show():\n    alert('x'); run('payload')",
+        "def show():\n    alert('x')\ndef api():\n    return 42",
+        "def show():\n    alert('unclosed)",
+        "def switch():\n    alert('x')",
+    ] {
+        let source = format!("<script lang='py'>{body}</script>");
+        let component = parse_component(&source).unwrap();
+        assert_eq!(component.scripts[0].context, ScriptContext::Server);
+        assert_eq!(component.scripts[0].code, body);
+        let explicit = format!("<script lang='py' context='client'>{body}</script>");
+        assert_eq!(
+            parse_component(&explicit).unwrap_err(),
+            ParseError::UnsupportedPythonClient
+        );
+    }
+}
 
 #[test]
 fn test_parser_script_defaults_and_contexts() {
@@ -544,6 +599,12 @@ fn test_project_name_validation_and_two_file_contract() {
     assert!(entries.contains(&"app.toml".to_string()));
     assert!(entries.contains(&"app.zvelte".to_string()));
 
+    let python = if cfg!(windows) { "python" } else { "python3" };
+    let starter = fs::read_to_string(proj_dir.join("app.toml")).unwrap();
+    assert_eq!(parse_app_toml(&starter).unwrap().python.executable, python);
+    let minimal = "[project]\nname = \"demo\"\n";
+    assert_eq!(parse_app_toml(minimal).unwrap().python.executable, python);
+
     // Refuses overwrite
     assert!(create_project("two-file-app", tmp.path()).is_err());
 
@@ -586,6 +647,7 @@ fn test_all_repo_examples_check_and_build() {
         "09-v030-router-ssr-ws",
         "10-v040-wasm-memory",
         "11-orders-api",
+        "12-python-alert",
     ];
 
     for ex in examples {
@@ -612,6 +674,10 @@ fn test_all_repo_examples_check_and_build() {
             .unwrap_or_else(|e| panic!("{} failed build: {}", ex, e));
         assert!(res.html_bytes > 0);
         assert!(res.js_bytes > 0);
+        if ex == "12-python-alert" {
+            assert_eq!(res.worker_bytes, 0);
+            assert!(!tmp.path().join("dist/worker.py").exists());
+        }
         if ex == "11-orders-api" {
             let bundle = fs::read_dir(tmp.path().join("dist")).unwrap()
                 .map(|entry| entry.unwrap().path())

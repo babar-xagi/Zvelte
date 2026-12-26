@@ -1,5 +1,7 @@
 use std::path::Path;
 
+use crate::config::DEFAULT_PYTHON_EXECUTABLE;
+
 pub fn validate_project_name(name: &str) -> bool {
     if name.is_empty() || name.len() > 128 {
         return false;
@@ -33,7 +35,7 @@ strict = true
 
 [python]
 enabled = true
-executable = "python3"
+executable = "{DEFAULT_PYTHON_EXECUTABLE}"
 version = "3.10+"
 
 [tailwind]

@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
 use crate::compiler::codegen::{build_project, build_project_with_config};
-use crate::config::toml_parser::parse_app_toml;
+use crate::config::{DEFAULT_PYTHON_EXECUTABLE, parse_app_toml};
 use crate::devserver::ws::{
     compute_ws_accept_key, extract_ws_key, read_ws_frame, write_ws_close, write_ws_pong,
     write_ws_text, WsOpcode,
@@ -87,7 +87,7 @@ impl DevServer {
             )
         })?;
 
-        let mut python_executable = "python3".to_string();
+        let mut python_executable = DEFAULT_PYTHON_EXECUTABLE.to_string();
         let mut entry_file = "app.zvelte".to_string();
         let mut hot_reload = true;
         if let Ok(toml_src) = std::fs::read_to_string(project_dir.join("app.toml")) {
@@ -132,11 +132,10 @@ impl DevServer {
             return None;
         }
 
-        let mut candidates = vec![self.python_executable.as_str(), "python3", "python"];
-        candidates.dedup();
-
-        for bin in candidates {
-            if bin.is_empty() {
+        let fallback = if cfg!(windows) { "python3" } else { "python" };
+        let candidates = [self.python_executable.as_str(), DEFAULT_PYTHON_EXECUTABLE, fallback];
+        for (index, &bin) in candidates.iter().enumerate() {
+            if bin.is_empty() || candidates[..index].contains(&bin) {
                 continue;
             }
             if let Ok(mut child) = Command::new(bin)

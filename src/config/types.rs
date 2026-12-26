@@ -71,6 +71,10 @@ pub struct ToolchainConfig {
     pub python: String,
 }
 
+// Windows virtual environments provide python.exe. A python3.exe on PATH
+// can instead be the Microsoft Store app execution alias.
+pub const DEFAULT_PYTHON_EXECUTABLE: &str = if cfg!(windows) { "python" } else { "python3" };
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PythonConfig {
     pub enabled: bool,
@@ -209,7 +213,7 @@ impl Default for AppConfig {
             },
             python: PythonConfig {
                 enabled: true,
-                executable: "python3".to_string(),
+                executable: DEFAULT_PYTHON_EXECUTABLE.to_string(),
                 execution: "server".to_string(),
                 rust_acceleration: true,
             },

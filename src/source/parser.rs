@@ -7,6 +7,7 @@ pub enum ParseError {
     InvalidTag(String),
     MismatchedTag { expected: String, found: String },
     UnterminatedScript,
+    UnsupportedPythonClient,
     UnterminatedState,
     UnterminatedStyle,
     InvalidStateDeclaration(String),
@@ -31,6 +32,9 @@ impl std::fmt::Display for ParseError {
                 )
             }
             ParseError::UnterminatedScript => write!(f, "unterminated <script> block"),
+            ParseError::UnsupportedPythonClient => write!(
+                f, "Python client scripts support only def handlers with alert() calls. Put other Python code in a separate server script"
+            ),
             ParseError::UnterminatedState => write!(f, "unterminated <state> block"),
             ParseError::UnterminatedStyle => write!(f, "unterminated <style> block"),
             ParseError::InvalidStateDeclaration(line) => {
@@ -304,26 +308,132 @@ impl<'a> Parser<'a> {
             }
         }
 
-        if context.is_none() {
-            context = match lang.unwrap() {
-                ScriptLang::Python => Some(ScriptContext::Server),
-                ScriptLang::Rust => Some(ScriptContext::Native),
-                ScriptLang::Js => Some(ScriptContext::Client),
-            };
+        let lang = lang.unwrap();
+        let Some(rel) = self.source[self.pos..].find("</script>") else {
+            return Err(ParseError::UnterminatedScript);
+        };
+        let body = self.source[self.pos..self.pos + rel].trim();
+        self.advance_slice_bytes(rel + 9);
+        if lang == ScriptLang::Python && matches!(context, None | Some(ScriptContext::Client)) {
+            if let Some(code) = Self::python_alert_handlers(body) {
+                return Ok(ScriptBlock {
+                    lang: ScriptLang::Js,
+                    context: ScriptContext::Client,
+                    code,
+                    line: start_line,
+                    col: start_col,
+                });
+            }
+            if context.is_some() {
+                return Err(ParseError::UnsupportedPythonClient);
+            }
         }
+        Ok(ScriptBlock {
+            lang,
+            context: context.unwrap_or(match lang {
+                ScriptLang::Python => ScriptContext::Server,
+                ScriptLang::Rust => ScriptContext::Native,
+                ScriptLang::Js => ScriptContext::Client,
+            }),
+            code: body.to_owned(),
+            line: start_line,
+            col: start_col,
+        })
+    }
 
-        if let Some(rel) = self.source[self.pos..].find("</script>") {
-            let body = self.source[self.pos..self.pos + rel].trim().to_string();
-            self.advance_slice_bytes(rel + 9);
-            Ok(ScriptBlock {
-                lang: lang.unwrap(),
-                context: context.unwrap(),
-                code: body,
-                line: start_line,
-                col: start_col,
+    // Only lower a whole, self-contained block. Never copy arbitrary Python
+    // expressions, imports or captured server values into the browser bundle.
+    fn python_alert_handlers(code: &str) -> Option<String> {
+        use std::fmt::Write;
+        if !code.contains("alert") {
+            return None;
+        }
+        let mut js = String::new();
+        let mut lines = code
+            .lines()
+            .filter(|line| {
+                let s = line.trim_start();
+                !s.is_empty() && !s.starts_with('#')
             })
-        } else {
-            Err(ParseError::UnterminatedScript)
+            .peekable();
+        while let Some(line) = lines.next() {
+            let header = line
+                .trim()
+                .strip_prefix("def ")?
+                .strip_suffix(':')?
+                .trim_end();
+            let (name, args) = header.strip_suffix(')')?.split_once('(')?;
+            let (name, param) = (name.trim(), args.trim());
+            if !Self::client_binding(name) || (!param.is_empty() && !Self::client_binding(param)) {
+                return None;
+            }
+            writeln!(js, "function {name}({param}) {{").ok()?;
+            let mut emitted = false;
+            while let Some(raw) = lines.next_if(|s| !s.trim_start().starts_with("def ")) {
+                if !raw.starts_with([' ', '\t']) {
+                    return None;
+                }
+                let call = raw.trim();
+                let expr = call
+                    .strip_suffix(';')
+                    .unwrap_or(call)
+                    .trim_end()
+                    .strip_prefix("alert")?
+                    .trim_start()
+                    .strip_prefix('(')?
+                    .strip_suffix(')')?
+                    .trim();
+                if !Self::alert_expression(expr, param) {
+                    return None;
+                }
+                writeln!(js, "  window.alert({expr});").ok()?;
+                emitted = true;
+            }
+            if !emitted {
+                return None;
+            }
+            js.push_str("}\n");
+        }
+        (!js.is_empty()).then_some(js)
+    }
+
+    fn client_binding(name: &str) -> bool {
+        const RESERVED: &str = "alert window arguments eval await break case catch class const continue debugger default delete do else enum export extends false finally for function if implements import in instanceof interface let new null package private protected public return static super switch this throw true try typeof var void while with yield";
+        name.is_ascii()
+            && Self::is_valid_ident(name)
+            && !RESERVED.split_ascii_whitespace().any(|s| s == name)
+    }
+
+    // A sum of quoted strings and the optional parameter is valid in both
+    // languages. Scan complete tokens so quoted '+' and ')' stay literal.
+    fn alert_expression(mut expr: &str, param: &str) -> bool {
+        loop {
+            if let Some((end, _)) = Self::scan_quoted_string(expr) {
+                let mut chars = expr[1..end].chars();
+                while let Some(ch) = chars.next() {
+                    if ch == '\\'
+                        && !matches!(
+                            chars.next(),
+                            Some('\\' | '\'' | '"' | 'n' | 'r' | 't' | 'b' | 'f' | 'v')
+                        )
+                    {
+                        return false;
+                    }
+                }
+                expr = &expr[end + 1..];
+            } else if !param.is_empty() && expr.starts_with(param) {
+                expr = &expr[param.len()..];
+            } else {
+                return false;
+            }
+            let rest = expr.trim_start();
+            if rest.is_empty() {
+                return true;
+            }
+            let Some(next) = rest.strip_prefix('+') else {
+                return false;
+            };
+            expr = next.trim_start();
         }
     }
 

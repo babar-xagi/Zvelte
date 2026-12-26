@@ -40,11 +40,29 @@ Attributes on `<script>` are optional and default sensibly:
 
 | Script Tag | Language | Execution Context | Description |
 |---|---|---|---|
-| `<script lang="python">` | Python | Server | CPython worker process (`worker.py`). Ideal for APIs, AI models, math, and server state. |
+| `<script lang="py">` or `<script lang="python">` | Python | Inferred | Alert-only handlers compile to browser JavaScript. Other blocks run in the CPython worker (`worker.py`). |
+| `<script lang="py" context="client">` | Python subset | Client | Check that every function uses the supported browser alert syntax. |
 | `<script>` | JavaScript | Client | Browser-side client script. |
 | `<script context="server">` | Python | Server | Shorthand defaulting to Python server. |
 | `<script lang="rust">` *(optional)* | Rust | Native (`cdylib`) | Optional native C-ABI module (`pub extern "C" fn`) compiled via `rustc` and linked into Python via `ctypes` (`mode = "hybrid"` or `"rust"`). |
 | `<script lang="rust" context="wasm">` | Rust | WebAssembly (`wasm32`) | Compiles `pub extern "C" fn` functions (numeric, linear-memory `&str`/`String`/`Json`, and WASI Preview 1 `wasi_log`/`wasi_clock_ms`) to executable `app.wasm` (`v0.4.0+`) wrapped with `TextEncoder`/`TextDecoder`/`JSON` & WASI browser bindings. |
+
+### Browser alerts
+
+The [click example](../examples/12-python-alert/app.zvelte) runs entirely in the browser. Use a bare handler name for a zero-argument function or pass a string explicitly.
+
+```html
+<script lang="py">
+    def greet(name):
+        alert("Hello, " + name + "!")
+</script>
+
+<button onclick={greet('Babar')}>Say hello</button>
+```
+
+The Rust and Zig compilers recognize a block of `def` functions with zero or one parameter and one or more indented `alert(...)` calls per function. Use single- or double-quoted strings, the parameter, or a combination joined by `+`. A trailing semicolon is optional. The browser receives JavaScript and needs no Python runtime or network call for the alert.
+
+Inference applies to the **whole script block**. Keep imports, API functions and other Python logic in a separate `<script context="server">` block. Mixing them into the alert block sends that entire block to Python, where browser `alert` is unavailable. Set `context="client"` with `lang="py"` to get a compile error for unsupported code. Set `context="server"` to force server execution even for a function that calls a server-defined `alert`.
 
 ### Safe Automatic State Extraction
 Top-level literal assignments in `<script lang="python">` (e.g., `name = "Babar"`, `count = 0`, `flag = True`, `items = ["a", "b"]`) automatically become client reactive state.
@@ -52,7 +70,7 @@ Top-level literal assignments in `<script lang="python">` (e.g., `name = "Babar"
 The extractor skips nonliteral expressions such as `os.getenv("API_KEY")`. Keep credentials in environment variables. Never hardcode secrets as top-level literals. Source maps can include the original server script, so keep them private or disable them for public builds.
 
 ### Python RPC, SSE Streaming & Bidirectional WebSocket RPC (`v0.3.0+`)
-Top-level `def fn(...)` / `async def fn(...)` declarations in `<script lang="python">` automatically expose four browser helpers:
+Top-level `def fn(...)` / `async def fn(...)` declarations in Python server scripts automatically expose four browser helpers:
 - `await fn(...args)` — HTTP JSON-RPC (`POST /api/rpc`)
 - `await fn_stream(...args, onChunk)` — Server-Sent Events generator streaming (`POST /api/rpc/stream`)
 - `await fn_ws(...args)` — Multiplexed RFC 6455 WebSocket RPC (`ws://.../api/ws`, auto-falls back to HTTP)

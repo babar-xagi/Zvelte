@@ -95,7 +95,7 @@ asset_hashing = false        # Set true to emit content-hashed app.<8hex>.js + .
 | Section / Key | Type | Default | Description |
 |---|---|---|---|
 | `[python] enabled` | bool | `true` | Enables Python configuration. |
-| `[python] executable` | string | `"python3"` | CPython binary invoked by `zvelte dev` (automatically falls back to `python3` / `python`). |
+| `[python] executable` | string | `"python"` on Windows, `"python3"` elsewhere | Python interpreter for `dev` and `start`. Activate the app environment first. For existing Windows projects, see [Windows setup](WINDOWS_SETUP.md). |
 | `[python] execution` | string | `"server"` | Always host-side CPython worker. |
 | `[python] version` | string | `"3.10+"` | Optional version hint (updates `toolchain.python`). |
 | `[python] rust_acceleration` | bool | `true` | Links optional compiled native shared libraries into Python via `ctypes`. |
