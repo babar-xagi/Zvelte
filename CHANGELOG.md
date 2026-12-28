@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.7.0] - 2026-12-28
+
+### 📊 Local performance
+
+- The 300-cell grid generated 34.71 KiB of JavaScript, down from 80.91 KiB. An unrelated click read zero grid text nodes, down from 300.
+- Median heading update time fell from 175.27 ms to 30.33 ms. All eight edits preserved the counter. A child text edit reused 50 of 51 parses.
+- Full-grid updates moved from 147.97 to 164.20 µs. Both frameworks had slower fresh builds in the later run. See [timings, ranges and sample counts](benchmark/REPORT.md).
+
+### 🐍 Python frontend compiler for Rust
+
+- Compile reactive state, handlers, loops, list comprehensions, components, lifecycle callbacks and async calls to browser JavaScript. Try the [task list](examples/python-frontend/app.zvelte).
+- Generate only referenced helpers and avoid materializing simple ranges and filtered counts. The default Rust starter now uses Python for its click handlers.
+- **Migration** — Existing `lang="py"` scripts in components can now run publicly in the browser. Mark backend code with `context="server"`. See [supported syntax and limits](docs/PYTHON_FRONTEND.md).
+
+### ⚡ Rust frontend updates
+
+- Track scalar dependencies in text, attributes and child props. Share generated child lifecycle code and compact common DOM bindings.
+- Cache unchanged component parses in the dev server. Patch compatible text and styles in client-only apps while keeping live DOM nodes. Script changes still reload the document.
+- Compare the same Python and Svelte fixtures in the [interactive benchmark](benchmark/index.html), with previous Python results and separate JavaScript size charts.
+
 ## [0.6.0] - 2026-12-26
 
 ### 💬 Browser alerts

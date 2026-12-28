@@ -1,6 +1,8 @@
-# 📊 Rust Zvelte vs official Svelte
+# 📊 Zvelte Python frontend vs official Svelte
 
-[Implementation notes](#implementation-notes) · [Previous Rust run](baseline/summary.csv) · [Browser checks](checks/runtime.mjs)
+[Implementation notes](#implementation-notes) · [Previous Python run](baseline/python/summary.csv) · [Older JS run](baseline/summary.csv) · [Browser checks](checks/runtime.mjs)
+
+This run uses the pre-release source of the 0.7.0 [Rust Python frontend](../docs/PYTHON_FRONTEND.md) and the pinned official Svelte compiler. All six Zvelte fixtures use Python scripts. Only the development API appendix starts a Python worker. The change section includes the original Python run, the first optimization pass and the final run using the same fixture inputs. The older JavaScript baseline is separate.
 
 Open **[index.html](index.html)** directly in a browser. It is a self-contained report with inline [CSS](report.css), paired charts, sample ranges and an offline CSV download. [REPORT.md](REPORT.md) has the same measurements in Markdown. [METHOD.md](METHOD.md) documents the workloads and limitations.
 
@@ -40,12 +42,12 @@ Run `node verify.mjs` to check the offline report, local links, both chart views
 
 ## Implementation notes
 
-The measurements cover the Rust source committed as [fb4a512](https://github.com/babar-xagi/Zvelte/commit/fb4a512). The baseline uses the earlier unmodified Rust checkout. The [source and executable fingerprints](data/environment.json) identify exactly what was timed.
+This run includes uncommitted Python frontend changes on top of revision `71dabaa`. Use the [source, application and executable fingerprints](data/environment.json) when comparing builds. The older JS-authored results are historical only. Run `node browser.mjs --probe-grid` to repeat the separate DOM instrumentation check.
 
 - **Compiler**. The Rust build already parsed its config once and wrote generated fragments into a growing string. The compiler now passes the same output and mapping buffers through child factories and omits mapping work when disabled. Child components share generated runtime functions. The minifier reuses scratch storage and prerendering reuses its output string across routes. These are Rust buffer and ownership changes. There is no process-wide arena or cache of previous compilations.
 - **WASM**. The compiler emits bulk-memory copy and can forward a string or JSON slice as a packed pointer and length without copying it. The existing aligned growing heap, conditional WASI imports and UTF-8 bridge remain in use. The generated copy instruction requires WebAssembly bulk memory support.
-- **Development**. Linux uses socket readiness for incoming connections. Other targets use a short sleep. A development page receives a reload event after a successful rebuild, with polling for browsers without EventSource. Page state can reset. One buffered Python worker serializes requests, including WebSocket exchanges. A long stream can delay other calls.
-- **Updates**. Simple text expressions can share a single state comparison. Object mutations and complex expressions still require conservative checks. Unchanged text and dynamic attributes avoid extra writes. Block and row cleanup runs when content is retired.
+- **Development**. The Rust dev server caches component parses by canonical path and exact contents. With source maps disabled it can skip bundle generation on a compatible text change. EventSource updates text and CSS for client-only apps. Handler, structural and SSR changes use reloads. Run `node checks/hot.mjs` for the state, focus and reload checks and `node checks/incremental.mjs` for the imported-child test. These checks are outside the timed suite.
+- **Updates**. Scalar text, attribute and child prop bindings can skip unrelated changes. Parenthesized arithmetic shares one check per key within a scope. Multi-key expressions can run once when several inputs change. Complex expressions, function calls and mutable objects take the conservative path.
 - **Lists**. Give each item a stable unique key. An unchanged prefix is checked in order. The remaining keys are looked up in a map and matching rows keep their nodes and bindings. An append uses a fragment. Simple unindexed rows displaying their own primitive key share temporary rendering storage. Rows that need live bindings keep their own scopes. Reorders use DOM moveBefore where supported and insertBefore elsewhere. Focus preservation was checked in Chromium. Older browsers can lose focus during fallback moves. Unkeyed lists reuse positions.
 - **Hydration**. The compiler emits matching display-contents wrappers for control flow. The client claims compatible DOM under each parent and installs handlers, reconciles text, and removes leftover nodes. Structural mismatches may create new nodes. The prerenderer supports a subset of expressions. Browser normalization of invalid markup, including restricted table content, can change the tree. The report measures navigation and verifies object identity. It does not benchmark the hydration phase in isolation.
 
@@ -56,7 +58,10 @@ After installing dependencies and Chromium as described above, run these command
     (cd .. && cargo test --locked --offline -- --test-threads=1 && cargo build --locked --offline --release)
     python3 checks/integration.py
     node checks/runtime.mjs
+    node checks/python-frontend.mjs
+    node checks/hot.mjs
+    node checks/incremental.mjs
     node examples.mjs
     node verify.mjs
 
-The release tests use temporary projects. The browser suite checks matching SSR elements, stale markup, early typing, bound state, focused inputs, indexed and keyed rows, replacement objects, in-place mutation, action disposal, child props and slots. The examples exercise all ten repository apps independently of the benchmark timings.
+The release tests use temporary projects. The browser suite checks matching SSR elements, stale markup, early typing, bound state, focused inputs, indexed and keyed rows, replacement objects, in-place mutation, action disposal, child props and slots. The examples exercise all twelve numbered example apps independently of the benchmark timings.

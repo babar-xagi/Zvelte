@@ -36,12 +36,13 @@ main {
 
 ## 🐍 1. Script Blocks & Execution Contexts
 
-Attributes on `<script>` are optional and default sensibly:
+See the [Python frontend guide](PYTHON_FRONTEND.md) for the Rust source build, migration rules and limitations. Zvelte 0.7.0 includes this compiler. Zig supports the earlier alert example.
 
 | Script Tag | Language | Execution Context | Description |
 |---|---|---|---|
-| `<script lang="py">` or `<script lang="python">` | Python | Inferred | Alert-only handlers compile to browser JavaScript. Other blocks run in the CPython worker (`worker.py`). |
-| `<script lang="py" context="client">` | Python subset | Client | Check that every function uses the supported browser alert syntax. |
+| `<script lang="py">` | Python subset | Inferred | Rust compiles UI blocks to browser JavaScript. Backend imports and script-only modules retain server inference. |
+| `<script lang="python">` | Python | Server | CPython worker, except simple alert-only handlers. |
+| `<script lang="py" context="client">` | Python subset | Client | Compile the entire block for the browser. |
 | `<script>` | JavaScript | Client | Browser-side client script. |
 | `<script context="server">` | Python | Server | Shorthand defaulting to Python server. |
 | `<script lang="rust">` *(optional)* | Rust | Native (`cdylib`) | Optional native C-ABI module (`pub extern "C" fn`) compiled via `rustc` and linked into Python via `ctypes` (`mode = "hybrid"` or `"rust"`). |
@@ -62,7 +63,7 @@ The [click example](../examples/12-python-alert/app.zvelte) runs entirely in the
 
 The Rust and Zig compilers recognize a block of `def` functions with zero or one parameter and one or more indented `alert(...)` calls per function. Use single- or double-quoted strings, the parameter, or a combination joined by `+`. A trailing semicolon is optional. The browser receives JavaScript and needs no Python runtime or network call for the alert.
 
-Inference applies to the **whole script block**. Keep imports, API functions and other Python logic in a separate `<script context="server">` block. Mixing them into the alert block sends that entire block to Python, where browser `alert` is unavailable. Set `context="client"` with `lang="py"` to get a compile error for unsupported code. Set `context="server"` to force server execution even for a function that calls a server-defined `alert`.
+Keep API functions in a separate `<script context="server">` block. The Rust source build also supports [stateful Python handlers](PYTHON_FRONTEND.md). Explicit `context="client"` selects the browser compiler and reports unsupported Python at build time.
 
 ### Safe Automatic State Extraction
 Top-level literal assignments in `<script lang="python">` (e.g., `name = "Babar"`, `count = 0`, `flag = True`, `items = ["a", "b"]`) automatically become client reactive state.

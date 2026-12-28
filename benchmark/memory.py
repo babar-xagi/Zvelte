@@ -4,7 +4,7 @@ from pathlib import Path
 root = Path.cwd()
 work = root/'.work'
 samples=[]
-cases=['counter','list','grid','tree','routes']
+cases=['counter','list','grid','tree','tasks','routes']
 for app in cases:
     for side in ['zvelte','svelte']:
         d=work/'rss'/side/app

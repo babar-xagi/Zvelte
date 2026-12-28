@@ -7,7 +7,7 @@ import { setTimeout as pause } from 'node:timers/promises';
 import { once } from 'node:events';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-const sides=['zvelte','svelte'], apps=['counter','list','grid','tree','routes'];
+const sides=['zvelte','svelte'], apps=['counter','list','grid','tree','tasks','routes'];
 const smoke=process.argv.includes('--smoke');
 const folder=smoke?'.work':'data';
 const save=(file,values)=>writeFileSync(folder+'/'+file+'.json', JSON.stringify(values,null,2)+'\n');
@@ -37,7 +37,7 @@ const opts={viewport:{width:1280,height:800},reducedMotion:'reduce'};
 const results=[],dev=[],meta={version:browser.version(),start:new Date().toISOString()};
 function instrument(){
   const observer=new MutationObserver(()=>{
-    const node=document.querySelector('#inc');
+    const node=document.querySelector('#inc,form button');
     if(node) {
       window.firstButton=node;
       window.foundAt=performance.now();
@@ -74,6 +74,42 @@ async function exercise(app) {
       check(tiles.length===50&&tiles.every((e,i)=>e.textContent==='Tile '+i+' = '+(n+i)), 'child prop values');
     }
   };
+  if(app==='tasks'){
+    const input=q('form input'),submit=q('form button');
+    const rows=()=>all('main div').filter(el=>el.firstElementChild?.tagName==='BUTTON');
+    const checkText=(n,total)=>check(q('p').textContent===n+' remaining / '+total+' total','task count '+q('p').textContent);
+    const flush=async()=>{await Promise.resolve();await Promise.resolve()};
+    const type=value=>{input.value=value;input.dispatchEvent(new Event('input',{bubbles:true}));};
+    const measure=async(key,n,act)=>{
+      const start=performance.now();
+      for(let i=0;i<n;++i){act(i);await flush();}
+      (metrics[key]??=[]).push((performance.now()-start)/n);
+    };
+    checkText(1,1);
+    type('  ');submit.click();await flush();checkText(1,1);
+    for(let cycle=-1;cycle<3;++cycle){
+      const first=rows()[0];
+      await measure('add',100,i=>{type('  Task '+i+' ');submit.click();});
+      const added=rows();
+      checkText(101,101);
+      check(input.value==='' && added.length===101 && added[0]===first &&
+        added.slice(1).every((r,i)=>r.querySelector('span').textContent==='Task '+i),'add / trim / retain');
+      await measure('toggle',100,i=>added[i+1].firstElementChild.click());
+      checkText(1,101);
+      check(added.slice(1).every(r=>r.firstElementChild.textContent==='Undo'),'toggle');
+      const reverse=all('main button').find(b=>b.textContent==='Reverse order');
+      check(reverse.textContent==='Reverse order','reverse button');
+      await measure('reorder',1,()=>reverse.click());
+      const moved=rows();
+      check(moved.every((r,i)=>r===added[100-i]),'task identity');
+      await measure('remove',100,i=>moved[i].lastElementChild.click());
+      checkText(1,1);
+      check(rows().length===1 && rows()[0]===first && !reverse.isConnected,'remove');
+      if(cycle<0) for(const key in metrics)metrics[key]=[];
+    }
+    info.verified=true;
+    return {metrics,info};
+  }
   verify(0);
   if(app==='routes'){
     info.reused=window.firstButton===q('#inc');
@@ -130,6 +166,17 @@ async function exercise(app) {
       }
     }
   }
+  if(app==='counter'){
+    const el=q('#inc'),text=q('#value').firstChild;
+    for(let j=1;j<=5;j++){
+      const start=performance.now();
+      for(let i=0;i<1000;i++)el.click();
+      await Promise.resolve();await Promise.resolve();
+      (metrics.burst??=[]).push((performance.now()-start)/1000);
+      verify(5050+j*1000);
+    }
+    info.sameTextNode=text===q('#value').firstChild;
+  }
   return {metrics,info};
 }
 
@@ -138,6 +185,9 @@ async function test(side,app,round,order) {
   const context=await browser.newContext(opts);
   const page=await context.newPage();
   const errors=[];
+  page.on('request',req=>{
+    if(!req.url().startsWith(base+'/')||req.url().includes('/api/')||req.method()!=='GET')errors.push(req.url());
+  });
   page.on('pageerror',e=>errors.push(e.message));
   page.on('response',res=>{if(res.status()>=400) errors.push(res.url())});
   await page.addInitScript(instrument);
@@ -170,6 +220,7 @@ async function test(side,app,round,order) {
       await page.waitForFunction(t=>document.querySelector('h1')?.textContent===t,title,{timeout:3000});
     }
     info.returned=await page.locator('#value').textContent();
+    assert.equal(info.returned,'1');
     for(const path of ['','catalog/','reports/','settings/']){
       const src=artifacts.get(prefix+'/'+path+'index.html').toString();
       assert(src.includes('<h1>'+(path?path[0].toUpperCase()+path.slice(1,-1):'Overview')+'</h1>'));
@@ -224,7 +275,54 @@ async function devTest(side,round,order) {
     await context.close();
   }
 }
+// Separate from timing. Count reads of the native text data property and
+// actual DOM mutations for one click on each grid control.
+async function gridProbe(){
+  const readings=[];
+  for(const side of sides){
+    prefix=side+'/grid';
+    const page=await browser.newPage(opts);
+    try{
+      await page.goto(base+'/');
+      await page.waitForFunction(()=>document.querySelectorAll('section span').length===300);
+      const counts=await page.evaluate(async()=>{
+        const grid=document.querySelector('section');
+        const proto=CharacterData.prototype,original=Object.getOwnPropertyDescriptor(proto,'data');
+        const nodes=new Set([...grid.querySelectorAll('span')].map(el=>el.firstChild));
+        let reads=0;
+        Object.defineProperty(proto,'data',{...original,get(){if(nodes.has(this))reads++;return original.get.call(this);}});
+        const click=async(id)=>{
+          reads=0;
+          document.querySelector(id).click();
+          await Promise.resolve();await Promise.resolve();
+          return reads;
+        };
+        let mutations=0;
+        const log=new MutationObserver(changes=>mutations+=changes.length);
+        log.observe(grid,{subtree:true,childList:true,characterData:true});
+        try{
+          const sample=async(id)=>{
+            mutations=0;
+            const dataReads=await click(id);
+            return {dataReads,mutations};
+          };
+          return {unrelated:await sample('#other'),changed:await sample('#inc')};
+        }finally{
+          Object.defineProperty(proto,'data',original);
+          log.disconnect();
+        }
+      });
+      assert.equal(counts.unrelated.mutations,0);
+      assert.equal(counts.changed.mutations,300);
+      readings.push({side,...counts});
+    }finally{await page.close();}
+  }
+  console.log(readings);
+  save('grid-probe',readings);
+}
 try {
+  if(process.argv.includes('--probe-grid')) await gridProbe();
+  else {
   for(let round=smoke?0:-1;round<(smoke?1:10);round++) {
     for(let i=0;i<apps.length;i++) {
       const index=(i+round+apps.length)%apps.length,app=apps[index];
@@ -247,6 +345,7 @@ try {
     save('dev',dev);
   }
   save('browser-meta',{...meta,end:new Date().toISOString()});
+  }
 } finally {
   await browser.close();
   server.close();

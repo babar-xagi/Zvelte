@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "prepare:apps": "node fixtures.mjs",
-    "bench": "python3 run.py && node browser.mjs && python3 memory.py && python3 rpc.py && python3 diagnostics.py && python3 report.py",
+    "bench": "python3 run.py && node browser.mjs && python3 memory.py && python3 rpc.py && python3 diagnostics.py && node browser.mjs --probe-grid && python3 report.py && node verify.mjs",
     "report": "python3 report.py"
   },
   "devDependencies": {

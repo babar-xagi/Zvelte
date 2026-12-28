@@ -2,11 +2,11 @@
 
 [Home](README.md) · [Release history](CHANGELOG.md) · [Test coverage](tests/summary.md) · [Four-way results](benchmark/four/RESULTS.md)
 
-**Current milestone** · The Rust CLI and Python package are at `0.6.0`. The Zig CLI reports `0.4.0`. Both implementations include keyed updates, hydration and a server for the authenticated SQLite example.
+**Current milestone** · The Rust CLI and Python package are at `0.7.0`. The Zig CLI reports `0.4.0`. Both implementations include keyed updates, hydration and a server for the authenticated SQLite example.
 
 ## 📍 How much is complete?
 
-The local development workflow covers **6 documented app commands**. The latest Ubuntu WSL2 run passed **58 of 58 Cargo tests including both production integration suites** and exercised **12 of 12 example apps** in Chromium. The Zig port passed **19 unit tests** and the same **13 server checks** used by Rust. All four apps in the [browser comparison](benchmark/four/RESULTS.md) reused **1,000 of 1,000** keyed rows on reversal.
+The local development workflow covers **6 documented app commands**. The latest Ubuntu WSL2 run passed **64 of 64 Cargo tests including both production integration suites** and exercised **12 of 12 example apps** in Chromium. The Zig port passed **19 unit tests** and the same **13 server checks** used by Rust. All four apps in the [browser comparison](benchmark/four/RESULTS.md) reused **1,000 of 1,000** keyed rows on reversal.
 
 Those counts describe specific checks. There is no agreed denominator for all work to reach 1.0. Production hosting is available for testing under application-specific load.
 
@@ -27,10 +27,10 @@ Those counts describe specific checks. There is no agreed denominator for all wo
 ## 🧪 Current limits and follow-up
 
 - **Zig coverage** · Verify additional platforms and larger deployments. The Linux host uses a thread per connection and supports fixed-length HTTP request bodies. Compiler behavior on every input has yet to be compared.
-- **Reactivity** · Updating an unrelated counter skips the 300 simple cell expressions. Changing every cell still costs work. The latest full-grid median was 158.65 µs in Zvelte and 141.33 µs in Svelte, with overlapping ranges.
-- **List cost** · The 1,000-row append improved from 20.70 to 0.92 ms. The compressed list app grew from 1.77 to 2.97 KiB. Test larger rows with actions, nested components and editable controls.
+- **Reactivity** · The Rust dependency scanner covers scalar expressions in text, attributes and props. Derived values, calls, mutable objects and nested reads still need broader tracking. See the [grid probe](benchmark/data/grid-probe.json).
+- **List cost** · The [six-app report](benchmark/REPORT.md) measures append, reversal, clearing and retained heap. Test larger rows with actions, nested components and editable controls.
 - **Hydration** · Prerendering handles a subset of expressions. Structural mismatches can replace nodes. Chromium was tested. Firefox, Safari and mobile coverage remain open.
-- **Development reload** · A successful rebuild signals a document reload. Preserving state across edits needs further work.
+- **Development reload** · The Rust dev server caches parsed components and patches compatible client text and CSS. Preserving state through script changes, structural edits and SSR remains open.
 - **Diagnostics** · The checker catches missing template references but can accept invalid embedded JavaScript. Accessibility and unused CSS probes also need broader coverage.
 - **Deployment** · The dev server shares one Python worker. Protect server files and review source maps before publishing any assets.
 
@@ -53,4 +53,5 @@ These are roadmap items. No release date is committed. For today's setup, follow
 | 0.3.0 | Router, static route generation, WebSocket RPC and minification |
 | 0.4.0 | WASM memory, string and JSON support, selected WASI functions, native strings and wheel packaging |
 | 0.5.0 | Rust and Zig servers, keyed DOM updates, hydration, authenticated orders API and four-way measurements |
+| 0.7.0 | Rust Python UI compiler, scalar dependencies, incremental parsing, text and CSS hot updates |
 | 0.6.0 | Browser alert handlers in Python syntax and Windows virtual environment support for new Rust CLI projects |

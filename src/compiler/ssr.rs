@@ -708,6 +708,50 @@ impl<'a> ExprEval<'a> {
                 self.pos += 1;
             }
             let ident = &self.src[start..self.pos];
+            // Pure compiler intrinsics only. No user scripts run during SSR.
+            if matches!(
+                ident,
+                "__py_count" | "__py_len" | "__py_truth" | "__py_mul" | "__py_add"
+            ) && self.consume_str("(")
+            {
+                let arg = self.parse_ternary();
+                let result = match ident {
+                    "__py_count" if self.consume_str(",") => {
+                        let key = self.parse_ternary();
+                        self.consume_str(",");
+                        let expected = self.parse_ternary().is_truthy();
+                        match (arg, key) {
+                            (SsrVal::List(rows), SsrVal::Str(key)) => {
+                                let count=rows.iter().filter(|row| {
+                                    let truth=matches!(row,SsrVal::Obj(m) if m.get(&key).is_some_and(SsrVal::is_truthy));
+                                    truth==expected
+                                }).count();
+                                SsrVal::Num(count as f64)
+                            }
+                            _ => SsrVal::Null,
+                        }
+                    }
+                    "__py_len" => match arg {
+                        SsrVal::Str(s) => SsrVal::Num(s.chars().count() as f64),
+                        SsrVal::Obj(o) => SsrVal::Num(o.len() as f64),
+                        SsrVal::List(l) => SsrVal::Num(l.len() as f64),
+                        _ => SsrVal::Null,
+                    },
+                    "__py_truth" => SsrVal::Bool(arg.is_truthy()),
+                    _ if self.consume_str(",") => match (arg, self.parse_ternary()) {
+                        (SsrVal::Num(x), SsrVal::Num(y)) => {
+                            SsrVal::Num(if ident == "__py_mul" { x * y } else { x + y })
+                        }
+                        (SsrVal::Str(x), SsrVal::Str(y)) if ident == "__py_add" => {
+                            SsrVal::Str(x + &y)
+                        }
+                        _ => SsrVal::Null,
+                    },
+                    _ => SsrVal::Null,
+                };
+                self.consume_str(")");
+                return result;
+            }
             return match ident {
                 "true" => SsrVal::Bool(true),
                 "false" => SsrVal::Bool(false),

@@ -4,419 +4,503 @@
     "app": "counter",
     "side": "zvelte",
     "order": 0,
-    "kib": 3220
+    "kib": 5664
   },
   {
     "round": 0,
     "app": "counter",
     "side": "svelte",
     "order": 1,
-    "kib": 236688
+    "kib": 228276
   },
   {
     "round": 0,
     "app": "list",
     "side": "svelte",
     "order": 0,
-    "kib": 237724
+    "kib": 235604
   },
   {
     "round": 0,
     "app": "list",
     "side": "zvelte",
     "order": 1,
-    "kib": 3236
+    "kib": 5560
   },
   {
     "round": 0,
     "app": "grid",
     "side": "zvelte",
     "order": 0,
-    "kib": 4552
+    "kib": 6400
   },
   {
     "round": 0,
     "app": "grid",
     "side": "svelte",
     "order": 1,
-    "kib": 266324
+    "kib": 258840
   },
   {
     "round": 0,
     "app": "tree",
     "side": "svelte",
     "order": 0,
-    "kib": 269368
+    "kib": 261728
   },
   {
     "round": 0,
     "app": "tree",
     "side": "zvelte",
     "order": 1,
-    "kib": 4048
+    "kib": 6160
+  },
+  {
+    "round": 0,
+    "app": "tasks",
+    "side": "zvelte",
+    "order": 0,
+    "kib": 5612
+  },
+  {
+    "round": 0,
+    "app": "tasks",
+    "side": "svelte",
+    "order": 1,
+    "kib": 240540
+  },
+  {
+    "round": 0,
+    "app": "routes",
+    "side": "svelte",
+    "order": 0,
+    "kib": 427228
   },
   {
     "round": 0,
     "app": "routes",
     "side": "zvelte",
-    "order": 0,
-    "kib": 3396
-  },
-  {
-    "round": 0,
-    "app": "routes",
-    "side": "svelte",
     "order": 1,
-    "kib": 461188
+    "kib": 5648
   },
   {
     "round": 1,
     "app": "list",
     "side": "zvelte",
     "order": 0,
-    "kib": 3232
+    "kib": 5756
   },
   {
     "round": 1,
     "app": "list",
     "side": "svelte",
     "order": 1,
-    "kib": 233060
+    "kib": 235132
   },
   {
     "round": 1,
     "app": "grid",
     "side": "svelte",
     "order": 0,
-    "kib": 263984
+    "kib": 262856
   },
   {
     "round": 1,
     "app": "grid",
     "side": "zvelte",
     "order": 1,
-    "kib": 4532
+    "kib": 6476
   },
   {
     "round": 1,
     "app": "tree",
     "side": "zvelte",
     "order": 0,
-    "kib": 3964
+    "kib": 6180
   },
   {
     "round": 1,
     "app": "tree",
     "side": "svelte",
     "order": 1,
-    "kib": 269456
+    "kib": 260832
+  },
+  {
+    "round": 1,
+    "app": "tasks",
+    "side": "svelte",
+    "order": 0,
+    "kib": 240948
+  },
+  {
+    "round": 1,
+    "app": "tasks",
+    "side": "zvelte",
+    "order": 1,
+    "kib": 5508
+  },
+  {
+    "round": 1,
+    "app": "routes",
+    "side": "zvelte",
+    "order": 0,
+    "kib": 5696
   },
   {
     "round": 1,
     "app": "routes",
     "side": "svelte",
-    "order": 0,
-    "kib": 428292
-  },
-  {
-    "round": 1,
-    "app": "routes",
-    "side": "zvelte",
     "order": 1,
-    "kib": 3364
+    "kib": 433196
   },
   {
     "round": 1,
     "app": "counter",
     "side": "svelte",
     "order": 0,
-    "kib": 236492
+    "kib": 230508
   },
   {
     "round": 1,
     "app": "counter",
     "side": "zvelte",
     "order": 1,
-    "kib": 3156
+    "kib": 5408
   },
   {
     "round": 2,
     "app": "grid",
     "side": "zvelte",
     "order": 0,
-    "kib": 4576
+    "kib": 6436
   },
   {
     "round": 2,
     "app": "grid",
     "side": "svelte",
     "order": 1,
-    "kib": 273068
+    "kib": 262604
   },
   {
     "round": 2,
     "app": "tree",
     "side": "svelte",
     "order": 0,
-    "kib": 268528
+    "kib": 259884
   },
   {
     "round": 2,
     "app": "tree",
     "side": "zvelte",
     "order": 1,
-    "kib": 4008
+    "kib": 6068
   },
   {
     "round": 2,
-    "app": "routes",
+    "app": "tasks",
     "side": "zvelte",
     "order": 0,
-    "kib": 3236
+    "kib": 5700
+  },
+  {
+    "round": 2,
+    "app": "tasks",
+    "side": "svelte",
+    "order": 1,
+    "kib": 242820
   },
   {
     "round": 2,
     "app": "routes",
     "side": "svelte",
+    "order": 0,
+    "kib": 419180
+  },
+  {
+    "round": 2,
+    "app": "routes",
+    "side": "zvelte",
     "order": 1,
-    "kib": 491880
+    "kib": 5680
   },
   {
     "round": 2,
     "app": "counter",
     "side": "zvelte",
     "order": 0,
-    "kib": 3276
+    "kib": 5704
   },
   {
     "round": 2,
     "app": "counter",
     "side": "svelte",
     "order": 1,
-    "kib": 234844
+    "kib": 233096
   },
   {
     "round": 2,
     "app": "list",
     "side": "svelte",
     "order": 0,
-    "kib": 233184
+    "kib": 233552
   },
   {
     "round": 2,
     "app": "list",
     "side": "zvelte",
     "order": 1,
-    "kib": 3224
+    "kib": 5640
   },
   {
     "round": 3,
     "app": "tree",
     "side": "zvelte",
     "order": 0,
-    "kib": 4008
+    "kib": 6116
   },
   {
     "round": 3,
     "app": "tree",
     "side": "svelte",
     "order": 1,
-    "kib": 260656
+    "kib": 261960
   },
   {
     "round": 3,
-    "app": "routes",
+    "app": "tasks",
     "side": "svelte",
     "order": 0,
-    "kib": 473976
+    "kib": 238700
+  },
+  {
+    "round": 3,
+    "app": "tasks",
+    "side": "zvelte",
+    "order": 1,
+    "kib": 5628
   },
   {
     "round": 3,
     "app": "routes",
     "side": "zvelte",
+    "order": 0,
+    "kib": 5832
+  },
+  {
+    "round": 3,
+    "app": "routes",
+    "side": "svelte",
     "order": 1,
-    "kib": 3420
+    "kib": 427144
   },
   {
     "round": 3,
     "app": "counter",
     "side": "svelte",
     "order": 0,
-    "kib": 237616
+    "kib": 232260
   },
   {
     "round": 3,
     "app": "counter",
     "side": "zvelte",
     "order": 1,
-    "kib": 3216
+    "kib": 5688
   },
   {
     "round": 3,
     "app": "list",
     "side": "zvelte",
     "order": 0,
-    "kib": 3176
+    "kib": 5724
   },
   {
     "round": 3,
     "app": "list",
     "side": "svelte",
     "order": 1,
-    "kib": 235524
+    "kib": 235732
   },
   {
     "round": 3,
     "app": "grid",
     "side": "svelte",
     "order": 0,
-    "kib": 267876
+    "kib": 262972
   },
   {
     "round": 3,
     "app": "grid",
     "side": "zvelte",
     "order": 1,
-    "kib": 4628
+    "kib": 6264
   },
   {
     "round": 4,
-    "app": "routes",
+    "app": "tasks",
     "side": "zvelte",
     "order": 0,
-    "kib": 3332
+    "kib": 5628
+  },
+  {
+    "round": 4,
+    "app": "tasks",
+    "side": "svelte",
+    "order": 1,
+    "kib": 241128
   },
   {
     "round": 4,
     "app": "routes",
     "side": "svelte",
+    "order": 0,
+    "kib": 428104
+  },
+  {
+    "round": 4,
+    "app": "routes",
+    "side": "zvelte",
     "order": 1,
-    "kib": 423080
+    "kib": 5788
   },
   {
     "round": 4,
     "app": "counter",
     "side": "zvelte",
     "order": 0,
-    "kib": 3216
+    "kib": 5604
   },
   {
     "round": 4,
     "app": "counter",
     "side": "svelte",
     "order": 1,
-    "kib": 233188
+    "kib": 230628
   },
   {
     "round": 4,
     "app": "list",
     "side": "svelte",
     "order": 0,
-    "kib": 235868
+    "kib": 235772
   },
   {
     "round": 4,
     "app": "list",
     "side": "zvelte",
     "order": 1,
-    "kib": 3252
+    "kib": 5724
   },
   {
     "round": 4,
     "app": "grid",
     "side": "zvelte",
     "order": 0,
-    "kib": 4612
+    "kib": 6296
   },
   {
     "round": 4,
     "app": "grid",
     "side": "svelte",
     "order": 1,
-    "kib": 265996
+    "kib": 260100
   },
   {
     "round": 4,
     "app": "tree",
     "side": "svelte",
     "order": 0,
-    "kib": 264536
+    "kib": 262700
   },
   {
     "round": 4,
     "app": "tree",
     "side": "zvelte",
     "order": 1,
-    "kib": 4072
-  },
-  {
-    "round": 5,
-    "app": "counter",
-    "side": "svelte",
-    "order": 0,
-    "kib": 232692
-  },
-  {
-    "round": 5,
-    "app": "counter",
-    "side": "zvelte",
-    "order": 1,
-    "kib": 3220
-  },
-  {
-    "round": 5,
-    "app": "list",
-    "side": "zvelte",
-    "order": 0,
-    "kib": 3200
-  },
-  {
-    "round": 5,
-    "app": "list",
-    "side": "svelte",
-    "order": 1,
-    "kib": 235896
-  },
-  {
-    "round": 5,
-    "app": "grid",
-    "side": "svelte",
-    "order": 0,
-    "kib": 269612
-  },
-  {
-    "round": 5,
-    "app": "grid",
-    "side": "zvelte",
-    "order": 1,
-    "kib": 4628
-  },
-  {
-    "round": 5,
-    "app": "tree",
-    "side": "zvelte",
-    "order": 0,
-    "kib": 4000
-  },
-  {
-    "round": 5,
-    "app": "tree",
-    "side": "svelte",
-    "order": 1,
-    "kib": 266768
-  },
-  {
-    "round": 5,
-    "app": "routes",
-    "side": "svelte",
-    "order": 0,
-    "kib": 424784
+    "kib": 6420
   },
   {
     "round": 5,
     "app": "routes",
     "side": "zvelte",
+    "order": 0,
+    "kib": 5672
+  },
+  {
+    "round": 5,
+    "app": "routes",
+    "side": "svelte",
     "order": 1,
-    "kib": 3380
+    "kib": 429004
+  },
+  {
+    "round": 5,
+    "app": "counter",
+    "side": "svelte",
+    "order": 0,
+    "kib": 226416
+  },
+  {
+    "round": 5,
+    "app": "counter",
+    "side": "zvelte",
+    "order": 1,
+    "kib": 5632
+  },
+  {
+    "round": 5,
+    "app": "list",
+    "side": "zvelte",
+    "order": 0,
+    "kib": 5756
+  },
+  {
+    "round": 5,
+    "app": "list",
+    "side": "svelte",
+    "order": 1,
+    "kib": 227628
+  },
+  {
+    "round": 5,
+    "app": "grid",
+    "side": "svelte",
+    "order": 0,
+    "kib": 258448
+  },
+  {
+    "round": 5,
+    "app": "grid",
+    "side": "zvelte",
+    "order": 1,
+    "kib": 6424
+  },
+  {
+    "round": 5,
+    "app": "tree",
+    "side": "zvelte",
+    "order": 0,
+    "kib": 6220
+  },
+  {
+    "round": 5,
+    "app": "tree",
+    "side": "svelte",
+    "order": 1,
+    "kib": 261020
+  },
+  {
+    "round": 5,
+    "app": "tasks",
+    "side": "svelte",
+    "order": 0,
+    "kib": 245584
+  },
+  {
+    "round": 5,
+    "app": "tasks",
+    "side": "zvelte",
+    "order": 1,
+    "kib": 5564
   }
 ]

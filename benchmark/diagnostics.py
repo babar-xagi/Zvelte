@@ -6,7 +6,7 @@ probes = {
     "Valid control": "<p>{1 + 1}</p>",
     "Unknown template variable": "<p>{misspelled}</p>",
     "Mismatched closing tag": "<section>hello</article>",
-    "Invalid JavaScript": "<script>\nlet count = ;\n</script>\n<p>Hello</p>",
+    "Invalid script assignment": "<script>\nlet count = ;\n</script>\n<p>Hello</p>",
     "Clickable div without keyboard support": '<div EVENT={() => console.log(1)}>Action</div>',
     "Unused CSS selector": '<p>hello</p>\n<style>\n.missing { color: red }\n</style>'
 }
@@ -21,7 +21,13 @@ for label, source in probes.items():
         d.mkdir(parents=True,exist_ok=True)
         if z:
             (d/'app.toml').write_text('[project]\nentry = "App.zvelte"\n')
-        body = source.replace('EVENT','click' if z else 'onclick')
+        body = source.replace('EVENT','onclick')
+        if z and label=='Invalid script assignment':
+            body='<script lang="py">\ncount =\n</script>\n<p>Hello</p>'
+        elif z and label.startswith('Clickable'):
+            body='<script lang="py">\ndef log():\n    print(1)\n</script>\n<div onclick={log}>Action</div>'
+        elif z:
+            body='<script lang="py">\nx = 1\n</script>\n'+body
         (d/('App.'+side)).write_text(body+'\n')
         cmd = [root.parent/'target/release/zvelte','check'] if z else [
             root/'node_modules/.bin/svelte-check','--no-tsconfig','--output','machine','--no-color']

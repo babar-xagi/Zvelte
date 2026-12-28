@@ -6,7 +6,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
-use crate::compiler::codegen::{build_project, build_project_with_config};
+use crate::compiler::codegen::build_cached;
+use crate::compiler::incremental::DevCache;
 use crate::config::{DEFAULT_PYTHON_EXECUTABLE, parse_app_toml};
 use crate::devserver::ws::{
     compute_ws_accept_key, extract_ws_key, read_ws_frame, write_ws_close, write_ws_pong,
@@ -56,6 +57,7 @@ pub struct DevServer {
     spa_fallback: bool,
     build_version: u64,
     reload_clients: Vec<TcpStream>,
+    cache: DevCache,
 }
 
 impl DevServer {
@@ -115,6 +117,7 @@ impl DevServer {
             spa_fallback: false,
             build_version: 1,
             reload_clients: Vec::new(),
+            cache: DevCache::default(),
         })
     }
 
@@ -189,7 +192,7 @@ impl DevServer {
             .map_err(|e| e.to_string())
             .and_then(|src| parse_app_toml(&src).map_err(|e| e.to_string()))
             .and_then(|cfg| {
-                let result = build_project_with_config(&self.project_dir, &cfg, ".zvelte/dev")?;
+                let result = build_cached(&self.project_dir, &cfg, ".zvelte/dev", Some(&mut self.cache))?;
                 if !cfg.python.executable.is_empty() {
                     self.python_executable = cfg.python.executable;
                 }
@@ -205,18 +208,23 @@ impl DevServer {
                 }
                 self.spa_fallback = res.uses_routing;
                 self.build_version += 1;
-                self.stop_worker();
+                let event = if let Some(mut patch) = self.cache.patch.take() {
+                    patch["version"] = self.build_version.into();
+                    format!("data: {patch}\n\n")
+                } else {
+                    self.stop_worker();
+                    let spawned = (res.worker_bytes > 0).then(|| self.spawn_worker()).flatten();
+                    if let Ok(mut guard) = self.python_child.lock() {
+                        *guard = spawned;
+                    }
+                    "data: reload\n\n".to_string()
+                };
                 for mut client in self.reload_clients.drain(..) {
-                    let _ = client.write_all(b"data: reload\n\n");
+                    let _ = client.write_all(event.as_bytes());
                 }
-                let spawned = (res.worker_bytes > 0).then(|| self.spawn_worker()).flatten();
-                if let Ok(mut guard) = self.python_child.lock() {
-                    *guard = spawned;
-                }
-                println!(
-                    "  \x1b[36m↻\x1b[0m Source updated, rebuilt dev bundle (gen #{})",
-                    self.build_version
-                );
+                println!("  Source updated (gen #{}, reused {}/{} parses, {})",
+                    self.build_version, self.cache.parsed.hits, res.component_count,
+                    if event.starts_with("data: reload") { "reload" } else { "hot patch" });
             }
             Err(e) => {
                 eprintln!("  \x1b[31m!\x1b[0m Hot reload compile error: {}", e);
@@ -226,7 +234,9 @@ impl DevServer {
 
     pub fn serve(&mut self, max_requests: Option<usize>) -> Result<(), String> {
         // 1. Initial build to .zvelte/dev (also discovers transitive component watch paths)
-        let init_res = build_project(&self.project_dir, ".zvelte/dev")?;
+        let src = std::fs::read_to_string(self.project_dir.join("app.toml")).map_err(|e| e.to_string())?;
+        let cfg = parse_app_toml(&src).map_err(|e| e.to_string())?;
+        let init_res = build_cached(&self.project_dir, &cfg, ".zvelte/dev", Some(&mut self.cache))?;
         if !init_res.watch_paths.is_empty() {
             self.watch_paths = init_res.watch_paths;
         }
@@ -261,7 +271,7 @@ impl DevServer {
         while running.load(Ordering::SeqCst)
             && (max_requests.is_none() || req_count < max_requests.unwrap())
         {
-            if self.hot_reload && last_watch_poll.elapsed() >= Duration::from_millis(50) {
+            if self.hot_reload && last_watch_poll.elapsed() >= Duration::from_millis(25) {
                 self.check_and_reload(&mut last_mtimes);
                 last_watch_poll = Instant::now();
             }
@@ -445,19 +455,15 @@ impl DevServer {
     fn serve_html_file(&self, stream: &mut TcpStream, html_path: &Path) -> Result<(), String> {
         if let Ok(mut content) = std::fs::read_to_string(html_path) {
             if self.hot_reload {
-                let reload_script = r#"  <script>(function(){
-  const version = "__GEN__";
-  if (window.EventSource) {
-    const updates = new EventSource("/__zvelte_reload?v="+version);
-    updates.onmessage = function(){ updates.close(); location.reload(); };
-    addEventListener("pagehide",function(){updates.close();},{once:true});
-  } else {
-    setInterval(function(){fetch("/__zvelte_version").then(r=>r.text()).then(v=>{if(v!==version)location.reload()}).catch(()=>{})},500);
-  }
-})();</script>
-"#;
+                // JSON must not be able to terminate the enclosing script.
+                let texts = serde_json::to_string(&self.cache.texts).unwrap().replace('<', "\\u003c");
+                let reload_script = format!("<script>{}({},{});</script>",
+                    include_str!("hot.js"), self.build_version, texts);
+                if let Some(i) = content.find("<style>") {
+                    content.insert_str(i + 6, " data-zvelte-dev");
+                }
                 if let Some(i) = content.rfind("</body>") {
-                    content.insert_str(i, &reload_script.replace("__GEN__", &self.build_version.to_string()));
+                    content.insert_str(i, &reload_script);
                 }
             }
             let bytes = content.as_bytes();

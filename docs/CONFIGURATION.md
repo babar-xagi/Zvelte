@@ -142,7 +142,7 @@ asset_hashing = false        # Set true to emit content-hashed app.<8hex>.js + .
 |---|---|---|---|
 | `host` | string | `"127.0.0.1"` | Bind IP address. |
 | `port` | integer | `3000` | Initial TCP port (`zvelte dev` automatically tries `port..port+9` if busy). |
-| `hot_reload` | bool | `true` | Watches `app.toml`, entry `.zvelte`, and imported child `.zvelte` files for edits, recompiles `.zvelte/dev`, restarts Python worker, and triggers a full browser reload via EventSource or a polling fallback. |
+| `hot_reload` | bool | `true` | Watch configuration, entry and imported components. The Rust source build sends compatible text and CSS patches over EventSource. Other changes and browsers without EventSource trigger a full reload. |
 | `open_browser` | bool | `false` | Stored setting. Open the printed URL manually. |
 
 ### 9. `[build]`

@@ -24,6 +24,19 @@
         current.jobs.push(fn);
         return;
       }
+      if (Array.isArray(key)) {
+        const last = key.map(k => state[k]);
+        current.jobs.push(function() {
+          let dirty = false;
+          for (let i = 0; i < key.length; ++i) {
+            const v = state[key[i]];
+            if (!Object.is(last[i], v) || (v !== null && typeof v === "object")) dirty = true;
+            last[i] = v;
+          }
+          if (dirty) fn();
+        });
+        return;
+      }
       // One comparison per distinct primitive dependency, even when hundreds
       // of expressions read the same property. Objects can mutate in place.
       const groups = current.groups || (current.groups = Object.create(null));
@@ -77,4 +90,30 @@
   function __attr(node, key, value) {
     const text = String(value);
     if (node.getAttribute(key) !== text) node.setAttribute(key, text);
+  }
+  function __bound(parent, subscribe, read, key) {
+    const node = __text(parent, null);
+    // A managed text binding remembers its own output. A promise hands
+    // control back to the async renderer and invalidates the cached text.
+    let previous = node.data;
+    function render() {
+      const value = read();
+      if (value && typeof value.then === "function") {
+        previous = null;
+        __setNodeText(node, value);
+        return;
+      }
+      if (node.__pending) node.__pending = null;
+      const text = value == null ? "" : String(value);
+      if (text !== previous) node.data = previous = text;
+    }
+    render();
+    subscribe(render, key);
+    return node;
+  }
+  function __leaf(parent, tag, scope, subscribe, read, key) {
+    const el = __el(parent, tag);
+    if (scope) el.setAttribute(scope, "");
+    __put(el, __bound(el, subscribe, read, key));
+    __put(parent, el);
   }

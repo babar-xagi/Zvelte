@@ -121,3 +121,44 @@ svg polyline{fill:none;stroke-width:2}
 .hint{max-width:none}
 .strip a{white-space:nowrap}
 @media(max-width:520px){.strip a{font-size:12px}.strip .eyebrow{font-size:10px;letter-spacing:.4px;gap:5px}}
+
+/* Direction chart. Both halves span 0–100% of the larger median. */
+.compare{margin:22px 0;padding-block:15px}
+.race,.headrow{display:grid;grid-template-columns:minmax(180px,1fr) 1.2fr 1.2fr minmax(160px,.8fr);align-items:center;font-size:14px;gap:0 12px}
+.headrow{padding:4px 0 12px;font-size:13px;color:var(--dim)}
+.headrow .z{text-align:right}
+.race{border-top:1px solid var(--line);padding:7px 0;font-weight:550}
+.race small,.headrow b:last-child{text-align:right}
+.race small{font:12px var(--mono);color:var(--dim)}
+.lane{position:relative;grid-column:2/4;height:28px;background:#f3f6f7;border-radius:5px;display:flex;align-items:center}
+.lane:before{position:absolute;left:50%;background:#92a1aa;width:1px;content:'';inset-block:0}
+.lane i{position:absolute;left:50%;height:10px;border-radius:2px;background:currentColor}
+.lane.z i{right:50%;left:auto}
+.lane b{padding:0 11px;font:600 12px var(--mono)}
+.lane.z b{margin-left:50%}
+.lane.s b{margin-left:auto;margin-right:50%}
+header h1{font-size:clamp(40px,5.2vw,68px)}
+.badge{font-size:12px}
+.top{background:#112e3b}
+@media(max-width:900px){
+ .race,.headrow{grid-template-columns:1.1fr 1fr 1fr .95fr;gap:0 7px}
+ .race small{font-size:10px}
+ .lane b{font-size:11px;padding:0 5px}
+}
+@media(max-width:740px){
+ .race{grid-template-columns:1fr auto;gap:4px 2px;font-size:13px}
+ .race small{grid-area:1/2}
+ .lane{grid-column:1/-1}
+ .headrow{display:none}
+ .compare{padding:10px 14px}
+ .hero .pair{flex-wrap:wrap}
+}
+.sourcepair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.sourcepair pre{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;padding:18px;border-radius:8px;color:#daf1ee;background:#142e3b;font:12px/1.65 var(--mono)}
+.sourcepair b{color:#92e7d7}
+.sourcepair pre+pre b{color:#ffc295}
+@media(max-width:740px){.sourcepair{grid-template-columns:1fr}}
+.scripts .rowname{width:88px}
+.scripts .past{color:#576b7d}
+.scripts strong{width:58px;text-align:right;font:600 12px/1.5 var(--mono)}
+.spread .scripts .fill{opacity:1}

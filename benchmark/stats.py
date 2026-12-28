@@ -28,6 +28,8 @@ def collect():
     for r in read('assets'):
         for field in ['raw','gzip']:
             samples[(field,r['app'],'KiB',r['side'])]=[sum(f[field] for f in r['files'])/1024]
+            scripts=[f for f in r['files'] if f['path'].endswith('.js')]
+            samples[('js_'+field,r['app'],'KiB',r['side'])]=[sum(f[field] for f in scripts)/1024]
     for r in read('browser'):
         side,app=r['side'],r['app']
         for field in ['marker','fcp','load','requests']:

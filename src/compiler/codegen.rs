@@ -3,7 +3,7 @@ use crate::config::toml_parser::parse_app_toml;
 use crate::config::types::{AppConfig, Renderer};
 use crate::semantic::analyzer::validate_component;
 use crate::source::ast::*;
-use super::components::{compile_graph_styles, load_component_graph};
+use super::components::{compile_graph_styles, load_cached};
 use super::js_codegen::JsCodegen;
 use super::minify::minify_html;
 use super::native_compiler::{
@@ -12,6 +12,7 @@ use super::native_compiler::{
 use super::ssr::render_graph_ssr;
 use super::wasm_compiler::{compile_wasm_module, generate_wasm_js_bridge};
 
+#[derive(Clone)]
 pub struct BuildResult {
     pub output_dir: String,
     pub js_filename: String,
@@ -232,7 +233,16 @@ pub fn build_project_with_config(
     config: &AppConfig,
     output_dir_name: &str,
 ) -> Result<BuildResult, String> {
-    let graph = load_component_graph(project_dir, &config.project.entry)?;
+    build_cached(project_dir, config, output_dir_name, None)
+}
+
+pub(crate) fn build_cached(
+    project_dir: &Path,
+    config: &AppConfig,
+    output_dir_name: &str,
+    mut cache: Option<&mut super::incremental::DevCache>,
+) -> Result<BuildResult, String> {
+    let mut graph = load_cached(project_dir, &config.project.entry, cache.as_mut().map(|c| &mut c.parsed))?;
     let watch_paths = graph.watch_paths();
 
     for loaded in &graph.components {
@@ -243,6 +253,22 @@ pub fn build_project_with_config(
     let out_dir = project_dir.join(output_dir_name);
     std::fs::create_dir_all(&out_dir)
         .map_err(|e| format!("failed to create output dir {:?}: {}", out_dir, e))?;
+
+    let hot = cache.is_some() && config.dev.hot_reload && !config.build.ssr
+        && config.routing.prerender.is_empty()
+        && graph.components.iter().all(|c| c.component.scripts.iter()
+            .all(|s| s.context == ScriptContext::Client && s.lang == ScriptLang::Js));
+    let mut texts = Vec::new();
+    if let Some(c) = cache.as_mut() {
+        c.patch = None;
+        if hot {
+            super::incremental::extract(&mut graph, &mut texts);
+            if c.reusable(config, &graph, &out_dir) {
+                return Ok(c.update_text(texts));
+            }
+        }
+        c.invalidate_artifacts();
+    }
 
     // Never let a failed rebuild or a stale worker turn into a new deployment.
     let manifest = out_dir.join(".zvelte-build");
@@ -458,7 +484,7 @@ pub fn build_project_with_config(
     std::fs::write(manifest, metadata)
         .map_err(|e| format!("failed to write build manifest: {e}"))?;
 
-    Ok(BuildResult {
+    let result = BuildResult {
         output_dir: output_dir_name.to_string(),
         js_filename: js_name,
         html_bytes: final_html.len(),
@@ -473,5 +499,13 @@ pub fn build_project_with_config(
         ssr_pages,
         uses_routing,
         watch_paths,
-    })
+    };
+    if let Some(c) = cache {
+        if hot {
+            c.commit(config, graph, texts, final_js, &final_html, &result);
+        } else {
+            c.reset();
+        }
+    }
+    Ok(result)
 }

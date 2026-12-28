@@ -1,3 +1,5 @@
+pub(crate) mod incremental;
+mod dependencies;
 pub mod native_compiler;
 pub mod wasm_compiler;
 pub mod js_codegen;

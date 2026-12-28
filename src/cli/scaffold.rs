@@ -61,10 +61,18 @@ source_maps = true
     )
 }
 
-pub const APP_ZVELTE_TEMPLATE: &str = r#"<script lang="python">
-name = "Babar"
-count = 0
+pub const APP_ZVELTE_TEMPLATE: &str = r#"<script lang="py">
+    name = "Babar"
+    count = 0
 
+    def increment():
+        count += 1
+
+    def reset():
+        count = 0
+</script>
+
+<script context="server">
 def greeting(user):
     return f"Hello {user}! Greetings from Python server."
 
@@ -77,10 +85,10 @@ def calculate_square(n):
     <p>{greeting(name)}</p>
 
     <div class="card">
-        <button click={count++}>
+        <button onclick={increment}>
             Clicked {count} times
         </button>
-        <button click={count = 0}>
+        <button onclick={reset}>
             Reset
         </button>
     </div>

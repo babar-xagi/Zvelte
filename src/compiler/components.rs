@@ -74,6 +74,21 @@ pub fn load_component_graph(
     project_dir: &Path,
     entry_rel: &str,
 ) -> Result<ResolvedComponentGraph, String> {
+    load_cached(project_dir, entry_rel, None)
+}
+
+/// Entries are reused by exact source content, never just a timestamp. Resolve
+/// the import edges again so changed paths, cycles and new imports are checked.
+#[derive(Default)]
+pub(crate) struct ParseCache {
+    entries: std::collections::HashMap<PathBuf, (String, Component)>,
+    pub(crate) hits: usize,
+}
+
+pub(crate) fn load_cached(
+    project_dir: &Path, entry_rel: &str, mut cache: Option<&mut ParseCache>,
+) -> Result<ResolvedComponentGraph, String> {
+    if let Some(c) = cache.as_mut() { c.hits = 0; }
     let entry_path = project_dir.join(entry_rel);
     let project_dir_canon =
         std::fs::canonicalize(project_dir).unwrap_or_else(|_| project_dir.to_path_buf());
@@ -90,7 +105,9 @@ pub fn load_component_graph(
         &mut components,
         &mut path_to_id,
         &mut visiting,
+        &mut cache,
     )?;
+    if let Some(c) = cache { c.entries.retain(|path, _| path_to_id.contains_key(path)); }
 
     Ok(ResolvedComponentGraph { components })
 }
@@ -105,6 +122,7 @@ fn load_recursive(
     components: &mut Vec<LoadedComponent>,
     path_to_id: &mut FastMap<PathBuf, usize>,
     visiting: &mut Vec<PathBuf>,
+    cache: &mut Option<&mut ParseCache>,
 ) -> Result<usize, String> {
     let canon = std::fs::canonicalize(file_path).map_err(|e| {
         format!(
@@ -133,8 +151,20 @@ fn load_recursive(
     visiting.push(canon.clone());
     let source_text = std::fs::read_to_string(&canon)
         .map_err(|e| format!("failed to read component {}: {}", rel_hint, e))?;
-    let parsed = parse_component(&source_text)
-        .map_err(|e| format!("parse error in {}: {}", rel_hint, e))?;
+    let parsed = if let Some((_, parsed)) = cache.as_ref()
+        .and_then(|c| c.entries.get(&canon)).filter(|(src, _)| src == &source_text)
+    {
+        let parsed = parsed.clone();
+        if let Some(c) = cache { c.hits += 1; }
+        parsed
+    } else {
+        let parsed = parse_component(&source_text)
+            .map_err(|e| format!("parse error in {}: {}", rel_hint, e))?;
+        if let Some(c) = cache {
+            c.entries.insert(canon.clone(), (source_text.clone(), parsed.clone()));
+        }
+        parsed
+    };
 
     let rel_path = canon
         .strip_prefix(project_dir_canon)
@@ -183,6 +213,7 @@ fn load_recursive(
                 components,
                 path_to_id,
                 visiting,
+                cache,
             )?;
             child_map.insert(imp_name, child_id);
         }

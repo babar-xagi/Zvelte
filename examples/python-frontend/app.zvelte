@@ -1,0 +1,50 @@
+<script lang="py">
+    title = ""
+    tasks = [{"id": 1, "text": "Try Zvelte", "done": False}]
+    next_id = 2
+    remaining = derived(len([task for task in tasks if not task["done"]]))
+
+    def add():
+        text = title.strip()
+        if not text:
+            return
+        tasks.append({"id": next_id, "text": text, "done": False})
+        next_id += 1
+        title = ""
+
+    def toggle(task):
+        task["done"] = not task["done"]
+
+    def remove(key):
+        tasks = [task for task in tasks if task["id"] != key]
+
+    def reverse():
+        tasks.reverse()
+</script>
+
+<main>
+    <h1>My tasks</h1>
+    <form onsubmit|preventDefault={add}>
+        <input bind:value={title} placeholder="New task" aria-label="New task" />
+        <button>Add</button>
+    </form>
+    <p>{remaining} remaining / {len(tasks)} total</p>
+    {#each tasks as task (task.id)}
+        <div>
+            <button onclick={toggle(task)}>{'Undo' if task.done else 'Finish'}</button>
+            <span>{task.text}</span>
+            <button onclick={remove(task.id)}>Remove</button>
+        </div>
+    {/each}
+    {#if len(tasks) > 1}
+        <button onclick={reverse}>Reverse order</button>
+    {/if}
+</main>
+
+<style>
+    main { max-width: 32rem; margin: 4rem auto; font: 1rem system-ui; color: #173c37; }
+    form, div { display: flex; gap: .6rem; align-items: center; margin-bottom: .8rem; }
+    span, input { flex: 1; }
+    button, input { padding: .65rem; border-radius: .5rem; border: 1px solid #a4beb7; font: inherit; }
+    button { background: #e2f6ef; cursor: pointer; }
+</style>

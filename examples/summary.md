@@ -28,6 +28,8 @@ Use the URL the CLI prints. If the configured port is busy, the server tries up 
 | [11 Orders API](11-orders-api/README.md) | 8443 | Create, read, update, list and delete account-scoped orders over HTTPS with a real SQLite database. |
 | [12 Python alert](12-python-alert/app.zvelte) | 3012 | Click the button to run an `onclick={greet}` handler in the browser. This example requires Zvelte 0.6.0 or the corresponding Zig source build. It needs no Python worker. |
 
+The [Python frontend task list](python-frontend/app.zvelte) uses the Rust source build. Run `cargo run --locked -- dev examples/python-frontend` to try it on port 3013. It compiles to a static app with no Python worker. [Learn the syntax](../docs/PYTHON_FRONTEND.md).
+
 ## Two useful builds to inspect
 
 ```bash

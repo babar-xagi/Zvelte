@@ -7,7 +7,7 @@ pub enum ParseError {
     InvalidTag(String),
     MismatchedTag { expected: String, found: String },
     UnterminatedScript,
-    UnsupportedPythonClient,
+    PythonClient(String),
     UnterminatedState,
     UnterminatedStyle,
     InvalidStateDeclaration(String),
@@ -32,9 +32,7 @@ impl std::fmt::Display for ParseError {
                 )
             }
             ParseError::UnterminatedScript => write!(f, "unterminated <script> block"),
-            ParseError::UnsupportedPythonClient => write!(
-                f, "Python client scripts support only def handlers with alert() calls. Put other Python code in a separate server script"
-            ),
+            ParseError::PythonClient(message) => write!(f, "Python frontend: {message}"),
             ParseError::UnterminatedState => write!(f, "unterminated <state> block"),
             ParseError::UnterminatedStyle => write!(f, "unterminated <style> block"),
             ParseError::InvalidStateDeclaration(line) => {
@@ -172,6 +170,7 @@ impl<'a> Parser<'a> {
 
     pub fn parse(&mut self) -> Result<Component, ParseError> {
         let mut scripts = Vec::new();
+        let mut implicit_clients = Vec::new();
         let mut imports = Vec::new();
         let mut props = Vec::new();
         let mut states = Vec::new();
@@ -189,7 +188,10 @@ impl<'a> Parser<'a> {
             if self.starts_with(b"<!--") {
                 self.skip_html_comment()?;
             } else if self.starts_with(b"<script") {
-                let script = self.parse_script_block()?;
+                let (script, implicit) = self.parse_script_block()?;
+                if implicit {
+                    implicit_clients.push(scripts.len());
+                }
                 scripts.push(script);
             } else if self.starts_with(b"<state>") {
                 let parsed_states = self.parse_state_block()?;
@@ -211,6 +213,12 @@ impl<'a> Parser<'a> {
             }
         }
 
+        // A script-only module can still provide RPCs to its parent.
+        if !root_nodes.is_empty() {
+            for index in implicit_clients {
+                scripts[index].context = ScriptContext::Client;
+            }
+        }
         let mut seen_states: FastSet<String> = fast_set();
         for s in &states {
             seen_states.insert(s.name.clone());
@@ -219,6 +227,9 @@ impl<'a> Parser<'a> {
         let mut seen_imports: FastSet<String> = fast_set();
 
         for script in &scripts {
+            if script.lang == ScriptLang::Python && script.context == ScriptContext::Client {
+                continue;
+            }
             Self::extract_script_declarations(
                 &mut imports,
                 &mut props,
@@ -232,7 +243,7 @@ impl<'a> Parser<'a> {
             );
         }
 
-        Ok(Component {
+        let mut component = Component {
             scripts,
             imports,
             props,
@@ -241,15 +252,24 @@ impl<'a> Parser<'a> {
             effects,
             root_nodes,
             styles,
-        })
+        };
+        if component
+            .scripts
+            .iter()
+            .any(|s| s.lang == ScriptLang::Python && s.context == ScriptContext::Client)
+        {
+            super::python::compile(&mut component).map_err(ParseError::PythonClient)?;
+        }
+        Ok(component)
     }
 
-    fn parse_script_block(&mut self) -> Result<ScriptBlock, ParseError> {
+    fn parse_script_block(&mut self) -> Result<(ScriptBlock, bool), ParseError> {
         let start_line = self.line;
         let start_col = self.col;
         self.consume_ascii_prefix(b"<script");
 
         let mut lang = None;
+        let mut short_py = false;
         let mut context = None;
 
         while self.pos < self.bytes.len() && self.bytes[self.pos] != b'>' {
@@ -285,6 +305,7 @@ impl<'a> Parser<'a> {
 
                     if attr_name == "lang" {
                         lang = ScriptLang::from_str(val);
+                        short_py = val == "py";
                     } else if attr_name == "context" {
                         context = ScriptContext::from_str(val);
                     }
@@ -312,33 +333,44 @@ impl<'a> Parser<'a> {
         let Some(rel) = self.source[self.pos..].find("</script>") else {
             return Err(ParseError::UnterminatedScript);
         };
-        let body = self.source[self.pos..self.pos + rel].trim();
+        let raw_body = &self.source[self.pos..self.pos + rel];
+        let body = raw_body.trim();
         self.advance_slice_bytes(rel + 9);
         if lang == ScriptLang::Python && matches!(context, None | Some(ScriptContext::Client)) {
             if let Some(code) = Self::python_alert_handlers(body) {
-                return Ok(ScriptBlock {
-                    lang: ScriptLang::Js,
-                    context: ScriptContext::Client,
-                    code,
-                    line: start_line,
-                    col: start_col,
-                });
-            }
-            if context.is_some() {
-                return Err(ParseError::UnsupportedPythonClient);
+                return Ok((
+                    ScriptBlock {
+                        lang: ScriptLang::Js,
+                        compiled_python: true,
+                        context: ScriptContext::Client,
+                        code,
+                        line: start_line,
+                        col: start_col,
+                    },
+                    false,
+                ));
             }
         }
-        Ok(ScriptBlock {
-            lang,
-            context: context.unwrap_or(match lang {
-                ScriptLang::Python => ScriptContext::Server,
-                ScriptLang::Rust => ScriptContext::Native,
-                ScriptLang::Js => ScriptContext::Client,
-            }),
-            code: body.to_owned(),
-            line: start_line,
-            col: start_col,
-        })
+        let implicit_client = short_py && context.is_none() && !super::python::server_import(body);
+        Ok((
+            ScriptBlock {
+                lang,
+                compiled_python: false,
+                context: context.unwrap_or(match lang {
+                    ScriptLang::Python => ScriptContext::Server,
+                    ScriptLang::Rust => ScriptContext::Native,
+                    ScriptLang::Js => ScriptContext::Client,
+                }),
+                code: if lang == ScriptLang::Python {
+                    super::python::dedent(raw_body)
+                } else {
+                    body.to_owned()
+                },
+                line: start_line,
+                col: start_col,
+            },
+            implicit_client,
+        ))
     }
 
     // Only lower a whole, self-contained block. Never copy arbitrary Python

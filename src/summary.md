@@ -4,7 +4,7 @@
 
 This guide covers the default Rust implementation. For the independent Zig compiler and Linux host, use the [Zig source guide](../zigsrc/README.md#code-map).
 
-Start with [`main.rs`](main.rs). It passes command-line arguments to `zvelte::run`, exported by [`lib.rs`](lib.rs). The [command dispatcher](cli/args.rs) chooses the operation. The central build function is [`build_project_with_config`](compiler/codegen.rs), shared by the release build and the development server.
+Start with [`main.rs`](main.rs). It passes command-line arguments to `zvelte::run`, exported by [`lib.rs`](lib.rs). The [command dispatcher](cli/args.rs) chooses the operation. The [build coordinator](compiler/codegen.rs) starts a clean CLI build or uses the dev server’s per-project cache.
 
 ## 🏗️ From source to output
 
@@ -61,4 +61,4 @@ For a Python function named `f`, the generator provides four ways to call it.
 - **Updates.** The [generated runtime](compiler/runtime/reactivity.js) groups simple text bindings by state property and skips unchanged writes. [List reconciliation](compiler/runtime/keyed.js) reuses rows by key or by position for unkeyed lists. Each row owns its callbacks and cleanup. An unchanged conditional branch updates its children in place.
 - **Prerendering.** `[build] ssr = true` or a nonempty `[routing] prerender` list produces initial HTML at build time. The evaluator handles a subset of expressions, skips function calls and renders the pending branch of `{#await}`. On page load, [hydration](compiler/runtime/hydrate.js) matches elements and text under each parent, attaches handlers and removes unmatched leftovers. Matching bound inputs preserve edits made before startup.
 - **Routing.** `Router`, `Route` and `Link` support history or hash navigation. The development server looks for an existing route page before falling back to the root for eligible client routes.
-- **Reloads.** The server watches `app.toml` and resolved components. A successful rebuild refreshes the watch list, restarts the worker and increments `/__zvelte_version`. An EventSource connection signals a full page reload. Browsers without EventSource poll the version endpoint.
+- **Reloads.** The Rust dev server watches configuration and resolved components. Its [dev cache](compiler/incremental.rs) reuses unchanged parses and can skip code generation for compatible text edits. The [browser client](devserver/hot.js) patches live text and CSS for client-only apps. Other changes can restart the worker and reload the document.

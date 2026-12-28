@@ -6,31 +6,36 @@ Choose the default [Rust implementation](src/summary.md) or the independent [Zig
 
 [🚀 Get started](docs/GETTING_STARTED.md) · [🧩 Examples](examples/summary.md) · [📊 Four-way results](benchmark/four/RESULTS.md) · [🗺️ Progress](ROADMAP.md) · [📜 Changes](CHANGELOG.md)
 
-**Current status** · The Rust CLI and Python package are at `0.6.0`. The separate Zig build reports `0.4.0`. Use `dev` locally and `start` to serve a completed build.
+**Current status** · The Rust CLI and Python package are at `0.7.0`. The separate Zig build reports `0.4.0`. Use `dev` locally and `start` to serve a completed build.
 
-## 💡 Why use Zvelte?
+**New in 0.7.0** · The Rust compiler builds Python UI handlers into JavaScript, tracks scalar dependencies and reuses unchanged component parses in development. In the [six-app benchmark](benchmark/REPORT.md), saving a heading went from 175.27 ms to 30.33 ms. The 300-cell grid script shrank from 80.91 to 34.71 KiB. Updating all 300 cells still took 164.20 µs versus 147.97 µs in the previous run.
 
-Suppose you have a Python calculation and want a small dashboard around it. In Zvelte, the calculation, the button that calls it and the result can live in one file. You can start with two project files and add reusable components as the app grows.
+## 🐍 Build a UI in Python
+
+**Zvelte 0.7.0** supports Python event handlers, reactive state, lists, components and async API calls. Try this `app.zvelte` with the PyPI wheel or the Rust CLI. The Zig compiler supports the earlier alert example.
 
 ```html
-<script lang="python">
-count = 2
-result = 0
+<script lang="py">
+    count = 0
 
-def square(n):
-    return int(n) ** 2
+    def increment():
+        count += 1
+
+    def reset():
+        count = 0
 </script>
 
-<button click={count++}>Count {count}</button>
-<button click={result = square(count)}>Square on server</button>
-<p>Result {result}</p>
+<button onclick={increment}>Clicked {count} times</button>
+<button onclick={reset}>Reset</button>
 ```
 
-Click **Count** once and the browser displays `3`. Click **Square on server** and the development server sends `3` to Python. The result becomes `9`. [Try this example step by step](docs/GETTING_STARTED.md).
+The counter runs in the browser without a Python worker. Run `cargo run --locked -- dev examples/python-frontend` to try the [task list](examples/python-frontend/app.zvelte). See [Python frontend syntax and limitations](docs/PYTHON_FRONTEND.md) for forms, props and backend calls.
+
+**Upgrading from 0.6.0** — Mark existing Python backend scripts with `context="server"`. Eligible short `lang="py"` blocks in components now compile to public browser code.
 
 ### 💬 Show a browser alert with Python syntax
 
-In Zvelte 0.6.0, put this in `app.zvelte`, run `zvelte dev` and click the button.
+Put this in `app.zvelte`, run `zvelte dev` and click the button.
 
 ```html
 <script lang="py">
@@ -52,7 +57,7 @@ Both compilers turn this handler into browser JavaScript. The click works offlin
 The platform wheels bundle the Rust CLI and support Python 3.10+. In a virtual environment with a compatible wheel on PyPI, run
 
 ```bash
-python -m pip install zvelte==0.6.0
+python -m pip install zvelte==0.7.0
 zvelte --version
 zvelte new my-app
 zvelte dev my-app
@@ -99,7 +104,7 @@ zvelte check
 zvelte dev
 ```
 
-Edit `app.zvelte` and save. A successful rebuild reloads the page and can reset its state. Stop the server and run `zvelte build` to write `dist/`.
+Edit `app.zvelte` and save. In 0.7.0, compatible client-only text and CSS edits keep the page and its state. Script or structural changes can reload it. Stop the server with **Ctrl+C** and run `zvelte build` to write `dist/`.
 
 ## 🧭 How it differs
 
@@ -126,11 +131,11 @@ In the [four-way benchmark](benchmark/four/RESULTS.md), Zig Zvelte had the lowes
 
 [Download or open the interactive HTML locally](benchmark/zvelte-reflex-nextjs.html) for charts, request traces and source files. The [measurement guide](benchmark/four/README.md) explains the workload and limits.
 
-### Earlier comparison with official Svelte
+### Zvelte Python frontend vs official Svelte
 
-The [runtime update](CHANGELOG.md) passed **53 Rust tests** and browser checks across **10 example apps** on Ubuntu under WSL2. On the measured 1,000-row list, appending a row fell from 20.70 ms to 0.92 ms. All 1,000 original nodes survived reversal. The compressed list app grew from 1.77 to 2.97 KiB.
+In the [six-app local comparison](benchmark/index.html), the Rust source build produced smaller gzip totals and had lower median build times on all six apps. A saved heading appeared in 30.33 ms for Zvelte and 58.39 ms for Svelte. Both avoided a full page load. Zvelte preserved the edited counter in all eight trials. Handler and structural edits can still reset state.
 
-Official Svelte had lower median times for updating all 300 cells and for showing a saved edit in development. See the [results and ranges](benchmark/REPORT.md), [interactive charts](benchmark/index.html) and [measurement protocol](benchmark/METHOD.md). To interact with the charts, open `benchmark/index.html` locally.
+The unrelated grid click took 5.75 µs in Zvelte and 30.22 µs in Svelte. Changing all 300 cells took 164.20 µs and 191.88 µs respectively. The 50-child app still shipped more uncompressed JavaScript in Zvelte. See the [results and ranges](benchmark/REPORT.md) and [measurement protocol](benchmark/METHOD.md) for the WSL2 and Chromium setup.
 
 ## 🔐 Before deploying
 

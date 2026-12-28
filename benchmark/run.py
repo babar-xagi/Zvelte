@@ -9,7 +9,7 @@ work = root/'.work'
 data = root/'data'
 data.mkdir(exist_ok=True)
 sides = ['zvelte','svelte']
-apps = ['counter','list','grid','tree','routes']
+apps = ['counter','list','grid','tree','tasks','routes']
 z = str(root.parent/'target/release/zvelte')
 vite = str(root/'node_modules/.bin/vite')
 checker = str(root/'node_modules/.bin/svelte-check')
@@ -31,8 +31,12 @@ def process(cmd, cwd):
 
 sp.run(['cargo','build','--locked','--offline','--release'],cwd='..',check=True)
 sp.run(['node','fixtures.mjs'],check=True)
+# Support hashed Cargo build directories as well as target/release/deps.
+libdirs={Path('../target/release/deps')}
+for pattern in ('*.rlib','*.so'):
+    libdirs.update(p.parent for p in Path('../target/release/build').rglob(pattern))
 sp.run(['rustc','--edition=2024','-O','-C','panic=abort','--extern',
-        'zvelte=../target/release/libzvelte.rlib','warm.rs','-o','.work/warm'],check=True)
+        'zvelte=../target/release/libzvelte.rlib',*['-Ldependency='+str(p) for p in sorted(libdirs)],'warm.rs','-o','.work/warm'],check=True)
 env=dict(utc=datetime.datetime.now(datetime.UTC).isoformat(), kernel=platform.release(),
     os=platform.freedesktop_os_release()['PRETTY_NAME'], cpu=next(l.split(':')[1].strip()
     for l in Path('/proc/cpuinfo').read_text().splitlines() if l.startswith('model name')),
@@ -46,7 +50,13 @@ env['npm_versions']={k:v['version'] for k,v in env['npm_versions'].items()}
 env['binary_sha256']=sha256(Path(z).read_bytes()).hexdigest()
 env['source_sha256']={str(p.relative_to('..')):sha256(p.read_bytes()).hexdigest() for p in
     sorted(Path('../src').rglob('*')) if p.suffix in ('.rs','.js') and p.is_file()}
+env['fixture_sha256']={str(p.relative_to(work)):sha256(p.read_bytes()).hexdigest()
+    for side in sides for app in apps for p in sorted((work/side/app).rglob('*'))
+    if p.is_file() and not set(p.relative_to(work).parts)&{'dist','.svelte-kit','.zvelte','node_modules'}}
+env['frontend']='Rust source build, lang=py (unreleased)'
+env['modified']=output('git','status','--short','-uall','--','../src','../Cargo.toml','../Cargo.lock')
 save('environment.json',env)
+save('fixtures.json',{path:(work/path).read_text() for path in env['fixture_sha256']})
 results=[]
 # Rotate scenario order and alternate which tool runs first within a pair.
 for task,n in [('build',10),('check',4)]:
@@ -72,7 +82,7 @@ for app in apps:
         out=cwd/'dist'
         files=[]
         for p in sorted(out.rglob('*')):
-            if p.is_file():
+            if p.is_file() and p.name != ".zvelte-build":
                 content=p.read_bytes()
                 files.append(dict(path=str(p.relative_to(out)),raw=len(content),
                     gzip=len(gzip.compress(content,compresslevel=9,mtime=0)),sha256=sha256(content).hexdigest()))

@@ -12,7 +12,7 @@ This repository contains the **framework and its CLI**. Each directory under [ex
 | [Example guide](examples/summary.md) | All eleven apps, their ports, and what to try in each |
 | [Verification report](tests/summary.md) | Test results, release checks, coverage and remaining gaps |
 | [Runtime and compiler changes](benchmark/README.md#implementation-notes) | List reconciliation, hydration, scope cleanup and development server changes |
-| [Rust Zvelte vs Svelte](benchmark/REPORT.md) | Local measurements, Rust baseline and [interactive charts](benchmark/index.html) |
+| [Zvelte Python frontend vs Svelte](benchmark/REPORT.md) | Six matched apps, browser checks and [interactive charts](benchmark/index.html) |
 
 ## 🚀 Run from a checkout
 
@@ -38,7 +38,7 @@ Open the URL printed by the server, usually `http://127.0.0.1:3000/` for this ex
 | `check [dir]` | Reads configuration, follows component imports and validates template references and script modes. Embedded programs still need runtime testing. |
 | `build [dir]` | Writes to the app's configured output directory, normally `dist/`. |
 | `start [dir]` | Serves compiled output and runs an optional pool of Python workers. [Production guide](docs/PRODUCTION.md) |
-| `dev [dir]` | Builds into `.zvelte/dev/`, serves the app, starts a worker when needed and reloads after edits. |
+| `dev [dir]` | Serves `.zvelte/dev/`, starts a worker when needed and patches compatible client text and styles. Other changes can reload the page. |
 | `clean [dir]` | Recursively removes configured output and cache directories plus `dist/`, `.zvelte/` and `.rustby/`. Check custom paths first. |
 
 ## 📦 What to deploy

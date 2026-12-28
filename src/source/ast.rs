@@ -57,6 +57,8 @@ impl ScriptContext {
 pub struct ScriptBlock {
     pub lang: ScriptLang,
     pub context: ScriptContext,
+    /// Native Python lowering already resolved locals and state accesses.
+    pub compiled_python: bool,
     pub code: String,
     pub line: usize,
     pub col: usize,
@@ -166,6 +168,8 @@ pub struct Node {
     pub then_binding: Option<String>,
     pub catch_binding: Option<String>,
     pub content: String,
+    /// Assigned only for static text in a live dev bundle.
+    pub hot_text_id: Option<usize>,
     pub line: usize,
 }
 
@@ -191,6 +195,7 @@ impl Default for Node {
             then_binding: None,
             catch_binding: None,
             content: String::new(),
+            hot_text_id: None,
             line: 1,
         }
     }

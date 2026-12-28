@@ -35,7 +35,9 @@ The [Rust server](../src/server/mod.rs) uses Tokio, Axum and Rustls. The [Zig se
 
 ## ⚡ Browser updates
 
-[Reactivity](../src/compiler/runtime/reactivity.js) gives each block a collection of update jobs and cleanup callbacks. Simple text expressions that depend on one state property share a comparison. An unrelated counter can skip all 300 bindings in the grid benchmark. Objects can change in place, so complex expressions take a more conservative path.
+[Reactivity](../src/compiler/runtime/reactivity.js) gives each block its own jobs and cleanup callbacks. The Rust [dependency scanner](../src/compiler/dependencies.rs) recognizes direct state reads, parentheses, numeric operations and simple comparisons in lowered text, attributes and child props. Single-key jobs share one comparison in their scope. A multi-key expression checks each input and renders at most once per flush. Recognized Python helpers such as addition and length propagate their input keys. Other calls, row locals and nested property reads retain the general update path. Managed text nodes remember their last rendered string. Promises invalidate that cache and use the async renderer. Objects can mutate in place, so reference equality alone cannot skip a refresh. Derived expressions still recompute on update.
+
+The compiler emits a shared [child component runtime](../src/compiler/runtime/child.js) when imports exist. Each child keeps its own state, cleanup and prop synchronization. Simple elements can share a text-binding helper including scoped CSS attributes. Minified standalone apps without lifecycle hooks omit the root mount queue.
 
 [List reconciliation](../src/compiler/runtime/keyed.js) checks the unchanged prefix, looks up remaining keys and reuses matching rows. It moves nodes into the new order, updates item and index bindings, and disposes removed rows. Unkeyed lists use positions. Simple rows displaying only their primitive key can discard temporary update jobs. Rows with actions or nested components keep their own cleanup state.
 
@@ -45,7 +47,9 @@ The [Rust server](../src/server/mod.rs) uses Tokio, Axum and Rustls. The [Zig se
 
 The [server](../src/devserver/server.rs) uses socket readiness on Linux, buffers worker output and serializes exchanges with one worker. WebSocket sessions have separate threads, but a long worker request can still delay other clients. The [CLI reference](CLI_REFERENCE.md) lists the endpoints.
 
-A successful rebuild updates the watch list and version, restarts the worker when necessary and sends a reload event. Browsers without EventSource poll the version endpoint. The resulting page load can reset client state.
+The Rust dev server keeps a [per-server cache](../src/compiler/incremental.rs). It resolves imports and validates the graph on each rebuild. Identical source at the same canonical path reuses the parsed component, including Python lowering. A text-only edit can reuse the generated bundle when the normalized graph, configuration and output paths match, source maps are off and no external CSS tool is selected. Source maps embed source text and require regeneration. CLI builds start fresh.
+
+Client-only development components receive static text IDs. The [dev browser client](../src/devserver/hot.js) associates each ID with the live nodes, including repeated child instances. Scope cleanup removes retired nodes. The server sends changed literals and compatible CSS through EventSource. Text is assigned through DOM APIs. An edit affecting the generated JavaScript, style scoping or configuration triggers a full reload. SSR, prerendered routes, server and native modules use the reload path. A missed generation or missing EventSource also falls back to a reload. Production bundles have no hot-update client.
 
 ## 🔐 Publishing boundaries
 

@@ -1,22 +1,145 @@
-# Rust Zvelte vs Svelte
+# Zvelte Python frontend vs official Svelte
 
 [Interactive report](index.html) · [Methods](METHOD.md) · [Reproduce](README.md) · [CSV](data/summary.csv)
 
-2026-12-19 · Rust Zvelte 0.4.0 (base 207501c + local changes) · Svelte 5.61.0 · Vite 8.4.2 · SvelteKit 3.5.2
+2026-12-28 · Zvelte Python frontend (Rust source · CLI 0.6.0 · base 71dabaa + local changes) · Svelte 5.61.0 · Vite 8.4.2 · SvelteKit 3.5.2
 
-Rust Zvelte had lower build times on 5 of 5 apps and smaller gzip totals on 5 of 5. Both kept all 1,000 keyed rows. Reversal took 20.4 ms in Zvelte and 57.93 ms in Svelte.
+Zvelte had shorter builds on 6 of 6 apps and smaller gzip totals on 6 of 6. The unrelated grid update took 5.75 µs in Zvelte and 30.22 µs in Svelte. Full-grid timing ranges overlapped. Both retained all 1,000 keyed rows.
 
 Tables give medians with the 10th–90th percentile range in parentheses. Each n counts observations per tool. Sizes are measured once. Kit means SvelteKit on the Svelte side.
 
-- **Build · 51 components** — Zvelte 5.56 ms, Svelte 637.62 ms.
+- **Build · task list** — Zvelte 3.87 ms, Svelte 973.62 ms.
 
-- **Append · 1,000 existing rows** — Zvelte 0.92 ms, Svelte 1.29 ms.
+- **Reverse · 1,000 rows** — Zvelte 25.63 ms, Svelte 73.49 ms.
 
-- **Save to updated DOM** — Zvelte 167.99 ms, Svelte 52.34 ms.
+- **Save to updated DOM** — Zvelte 30.33 ms, Svelte 58.39 ms.
+
+## Where does each frontend save time?
+
+Each row compares the same action in ten fresh Chromium contexts per tool. Bar length shows how much lower the smaller median was, relative to the larger one. The direction count shows how often that side took less time in paired rounds. Overlapping p10–p90 ranges warrant caution.
+
+| Operation | Zvelte | Svelte | Lower median | Paired rounds lower | P10–P90 overlap |
+|---|---:|---:|---|---:|---|
+| Increment once | 4.7 µs | 14.36 µs | Zvelte 67.3% | 10/10 | separate |
+| Burst · per click | 3.4 µs | 5.68 µs | Zvelte 40.1% | 10/10 | separate |
+| Update 300 cells | 164.2 µs | 191.88 µs | Zvelte 14.4% | 7/10 | overlap |
+| Unrelated grid update | 5.75 µs | 30.22 µs | Zvelte 81.0% | 10/10 | separate |
+| Update 50 child props | 58.77 µs | 124.55 µs | Zvelte 52.8% | 10/10 | separate |
+| Add a task | 75.25 µs | 222.42 µs | Zvelte 66.2% | 10/10 | separate |
+| Toggle a task | 30.5 µs | 70.2 µs | Zvelte 56.6% | 10/10 | separate |
+| Reverse 101 tasks | 455 µs | 1,285 µs | Zvelte 64.6% | 10/10 | separate |
+| Remove a task | 54.15 µs | 220.85 µs | Zvelte 75.5% | 10/10 | separate |
+| Create 1,000 rows | 24.39 ms | 23.92 ms | Svelte 1.9% | 5/10 | overlap |
+| Append one row | 1.27 ms | 1.55 ms | Zvelte 18.0% | 8/10 | overlap |
+| Reverse 1,000 rows | 25.63 ms | 73.49 ms | Zvelte 65.1% | 10/10 | separate |
+| Unrelated list update | 0.285 ms | 0.393 ms | Zvelte 27.4% | 9/10 | overlap |
+| Clear 1,001 rows | 2.56 ms | 2.75 ms | Zvelte 6.7% | 7/10 | overlap |
+| Create 5,000 rows | 116.45 ms | 121.5 ms | Zvelte 4.2% | 7/10 | overlap |
+| Clear 5,000 rows | 12.58 ms | 13.76 ms | Zvelte 8.5% | 7/10 | overlap |
+
+> The first nine rows measure event handling and DOM updates without forcing layout. The last seven include a layout read. The gap chart always uses medians. Use the detailed charts below for units and ranges. No single score is computed.
+
+## What changed since the last Python run?
+
+The [previous Python run](baseline/python/summary.csv) and this run used the same 140 source and configuration files, verified by SHA-256. The compiler now recognizes grouped arithmetic, shares child lifecycle code and patches compatible text and style edits in place.
+
+An unrelated click went from 300 grid text reads to 0. The edited counter kept its value in 8 of 8 sessions, compared with 0 of 8 before. Full page loads went from 8 to 0.
+
+### Generated JavaScript (KiB)
+
+| App | Prior Zvelte | Zvelte | Change | Svelte |
+| --- | ---: | ---: | ---: | ---: |
+| Counter | 4.25 | 3.36 | -21.0% | 31.93 |
+| Keyed list | 8.97 | 8.14 | -9.3% | 39.17 |
+| 300 bindings | 80.91 | 34.71 | -57.1% | 53.89 |
+| 50 children | 118.46 | 54.31 | -54.2% | 42.84 |
+| Task list | 11.01 | 9.89 | -10.2% | 43.42 |
+| 4 routes · Kit | 12.26 | 11.13 | -9.2% | 85.71 |
+
+### JavaScript after gzip (KiB)
+
+| App | Prior Zvelte | Zvelte | Change | Svelte |
+| --- | ---: | ---: | ---: | ---: |
+| Counter | 1.5 | 1.26 | -16.3% | 12.63 |
+| Keyed list | 2.93 | 2.67 | -8.9% | 15.32 |
+| 300 bindings | 11.66 | 2.46 | -78.9% | 16.71 |
+| 50 children | 5.84 | 5.15 | -11.8% | 14.72 |
+| Task list | 3.48 | 3.14 | -9.5% | 16.85 |
+| 4 routes · Kit | 3.47 | 3.2 | -7.9% | 34.05 |
+
+Zvelte shipped less raw JavaScript in 5 of 6 apps. The 50-child case used 54.31 KiB for Zvelte and 42.84 KiB for Svelte. After gzip the scripts occupied 5.15 KiB and 14.72 KiB respectively.
+
+Each external script is counted once. HTML, CSS and inline scripts are excluded here. The output section includes every generated file. Shared helpers can reduce large bundles and add overhead to small ones.
+
+| Median | Prior Zvelte | Zvelte | Zvelte Δ | Prior Svelte | Svelte |
+| --- | --- | --- | --- | --- | --- |
+| Save heading · ms | 175.27 | 30.33 | -82.7% | 60.49 | 58.39 |
+| Start to button · ms | 59.5 | 61.3 | +3.0% | 690.58 | 801.49 |
+| Unrelated grid click · µs | 29.35 | 5.75 | -80.4% | 23.38 | 30.22 |
+| Change 300 cells · µs | 147.97 | 164.2 | +11.0% | 138.6 | 191.88 |
+| Change 50 props · µs | 52.57 | 58.77 | +11.8% | 83.52 | 124.55 |
+| One counter click · µs | 4.55 | 4.7 | +3.1% | 11.78 | 14.36 |
+| Add a task · µs | 59.07 | 75.25 | +27.4% | 135.8 | 222.42 |
+| Reverse 1,000 rows · ms | 20.15 | 25.63 | +27.2% | 55.26 | 73.49 |
+| Build counter · ms | 2.1 | 3.1 | +47.9% | 585.29 | 878.37 |
+| Build keyed list · ms | 2.41 | 3.38 | +40.5% | 584.04 | 825.03 |
+| Build 300 bindings · ms | 5.27 | 5.62 | +6.7% | 686.78 | 969.84 |
+| Build 50 children · ms | 6.61 | 7.2 | +9.0% | 724.53 | 1,201 |
+| Build task list · ms | 2.58 | 3.87 | +50.1% | 614.57 | 973.62 |
+| Build 4 routes · kit · ms | 3.28 | 4.8 | +46.4% | 3,235.18 | 4,842.83 |
+
+Compared with the prior run, fresh-process build times increased on 6 of 6 apps for Zvelte and 6 of 6 for Svelte. The dev cache only lives inside the running Zvelte server. It cannot accelerate separate CLI launches.
+
+> A negative change means fewer bytes or less time. Runs took place separately, so timing changes can include machine noise. The Svelte rerun gives context for that variation. An improvement in one interaction does not predict another. The heading edit includes detection, compilation, delivery and DOM observation. It cannot isolate compiler time or predict the cost of a script edit.
+
+Inspect the [prior environment](baseline/python/environment.json), [prior files](baseline/python/assets.json), [prior grid probe](baseline/python/grid-probe.json) and [prior edit sessions](baseline/python/dev.json).
+
+The [first optimization pass](baseline/intermediate/summary.csv) grouped scalar dependencies and introduced live updates. A separate multi-input test then exposed missed Python helper calls. The final pass recognizes selected pure Python helpers and caches the last rendered text. The table below keeps the intermediate run visible. Each cell shows Zvelte / Svelte. The runs are separate measurements with the same fixture inputs.
+
+The final scripts added 181 to 239 bytes per app over the [first optimization pass](baseline/intermediate/assets.json). The size charts above compare the final scripts with the original Python build.
+
+| Zvelte / Svelte | Original | First pass | Final |
+| --- | --- | --- | --- |
+| Save heading · ms | 175.27 / 60.49 | 28.75 / 93.48 | 30.33 / 58.39 |
+| Unrelated grid click · µs | 29.35 / 23.38 | 6.37 / 32.45 | 5.75 / 30.22 |
+| Change 300 cells · µs | 147.97 / 138.6 | 320.75 / 229.57 | 164.2 / 191.88 |
+| One counter click · µs | 4.55 / 11.78 | 10.34 / 26.1 | 4.7 / 14.36 |
+| Change 50 props · µs | 52.57 / 83.52 | 100.15 / 200.25 | 58.77 / 124.55 |
+| Reverse 1,000 rows · ms | 20.15 / 55.26 | 24.2 / 66.48 | 25.63 / 73.49 |
+
+On an increment of all 300 cells, the Zvelte text getter count was 300 originally, 300 after the [first pass](baseline/intermediate/grid-probe.json), and 0 in the final [DOM probe](data/grid-probe.json). Actual mutations were 300 in the final run. These counts describe DOM operations independently of timing variation.
+
+## What does editing a task cost?
+
+Both forms trim input, reject blanks and keep a live remaining count. Each cycle adds 100 records to one existing task, toggles the new records, reverses all 101 and deletes the additions. Both sides retained the same row elements through the reorder.
+
+### Form and row actions
+
+Microseconds per operation · 3 cycles per page · 10 pages per side
+
+| Workload | Unit | Zvelte | Svelte | n each |
+| --- | --- | ---: | ---: | ---: |
+| Type and submit one task | µs | 75.25 (68.18 – 147.44) | 222.42 (179.32 – 303.71) | 10 |
+| Toggle completion | µs | 30.5 (28.11 – 48.66) | 70.2 (64.63 – 107.06) | 10 |
+| Reverse 101 records | µs | 455 (373.5 – 620) | 1,285 (1,057.5 – 2,163.5) | 10 |
+| Remove one record | µs | 54.15 (41.19 – 87.18) | 220.85 (158.32 – 311.81) | 10 |
+
+### Single update vs burst
+
+Microseconds per click · two different flushing schedules
+
+| Workload | Unit | Zvelte | Svelte | n each |
+| --- | --- | ---: | ---: | ---: |
+| Flush after each click | µs | 4.7 (4.05 – 5.77) | 14.36 (13.11 – 18.26) | 10 |
+| Flush after 1,000 clicks | µs | 3.4 (3.19 – 4.09) | 5.68 (5.23 – 7.16) | 10 |
+
+Zvelte compiles Python syntax to JavaScript with the local Rust compiler. Svelte uses reactive objects and a derived count. In the burst test, work may be batched until the last click. Both counters ended at 10,050. Neither timing measures screen refresh or a person typing.
+
+The [fixture archive](data/fixtures.json) contains both input sets. The Python task list uses a compiled count over a filtered list. The Svelte derived value uses a counting loop. Both avoid allocating a filtered array for the count.
 
 ## How long does a build take?
 
-Four client apps use Svelte with its official Vite plugin. The four-route site and the separate API test use SvelteKit. Zvelte uses its release binary throughout. The command measurements include process startup and the work each tool requires to deliver the app.
+Five client apps use Svelte with its official Vite plugin. The four-route site and the separate API test use SvelteKit. Zvelte uses its release binary throughout. The command measurements include process startup and the work each tool requires to deliver the app.
 
 ### Production build
 
@@ -24,11 +147,12 @@ Four client apps use Svelte with its official Vite plugin. The four-route site a
 
 | Workload | Unit | Zvelte | Svelte | n each |
 | --- | --- | ---: | ---: | ---: |
-| Counter | ms | 1.82 (1.59 – 1.88) | 474.3 (467.06 – 500.77) | 10 |
-| Keyed list | ms | 1.91 (1.75 – 2.2) | 490.42 (479.04 – 527.44) | 10 |
-| 300 bindings | ms | 4.26 (3.95 – 4.69) | 585.59 (569.24 – 602.62) | 10 |
-| 50 children | ms | 5.56 (5.21 – 6.25) | 637.62 (626.12 – 666.74) | 10 |
-| 4 routes · Kit | ms | 2.69 (2.53 – 3.81) | 2,356.81 (2,323.25 – 2,604.02) | 10 |
+| Counter | ms | 3.1 (2.34 – 4.66) | 878.37 (758.26 – 1,545.79) | 10 |
+| Keyed list | ms | 3.38 (2.54 – 4.01) | 825.03 (669.89 – 892.62) | 10 |
+| 300 bindings | ms | 5.62 (5.19 – 11.78) | 969.84 (886.35 – 1,144.61) | 10 |
+| 50 children | ms | 7.2 (6.14 – 7.76) | 1,201 (1,007.31 – 1,559.84) | 10 |
+| Task list | ms | 3.87 (3.27 – 4.61) | 973.62 (907.69 – 1,140.1) | 10 |
+| 4 routes · Kit | ms | 4.8 (4 – 6.41) | 4,842.83 (4,424.48 – 6,999.53) | 10 |
 
 ### Peak build memory
 
@@ -36,11 +160,12 @@ Four client apps use Svelte with its official Vite plugin. The four-route site a
 
 | Workload | Unit | Zvelte | Svelte | n each |
 | --- | --- | ---: | ---: | ---: |
-| Counter | MiB | 3.14 (3.11 – 3.17) | 230.14 (227.48 – 231.59) | 6 |
-| Keyed list | MiB | 3.15 (3.11 – 3.17) | 230.17 (227.66 – 231.26) | 6 |
-| 300 bindings | MiB | 4.49 (4.44 – 4.52) | 260.84 (258.78 – 264.98) | 6 |
-| 50 children | MiB | 3.91 (3.89 – 3.96) | 261.38 (256.44 – 263.1) | 6 |
-| 4 routes · Kit | MiB | 3.29 (3.21 – 3.33) | 434.32 (414 – 471.61) | 6 |
+| Counter | MiB | 5.52 (5.38 – 5.56) | 225.16 (222.02 – 227.22) | 6 |
+| Keyed list | MiB | 5.59 (5.47 – 5.62) | 229.85 (225.19 – 230.23) | 6 |
+| 300 bindings | MiB | 6.26 (6.13 – 6.3) | 255.23 (252.58 – 256.75) | 6 |
+| 50 children | MiB | 6.03 (5.95 – 6.17) | 255.25 (254.26 – 256.18) | 6 |
+| Task list | MiB | 5.49 (5.41 – 5.53) | 235.39 (234 – 238.48) | 6 |
+| 4 routes · Kit | MiB | 5.55 (5.53 – 5.67) | 417.64 (413.24 – 421) | 6 |
 
 > The 51-component test imports 50 separate files into a root. Zvelte writes a standalone DOM bundle. Vite resolves and bundles modules and the Svelte runtime. The measured difference includes all of that work. It cannot predict a browser speedup.
 
@@ -50,9 +175,9 @@ Four client apps use Svelte with its official Vite plugin. The four-route site a
 
 | Workload | Unit | Zvelte | Svelte | n each |
 | --- | --- | ---: | ---: | ---: |
-| Counter | ms | 0.0082 (0.0079 – 0.009) | 0.701 (0.572 – 0.906) | 30 |
-| Keyed list | ms | 0.0283 (0.028 – 0.0334) | 1.84 (1.65 – 2.21) | 30 |
-| 300 bindings | ms | 0.422 (0.401 – 0.435) | 22.47 (21.36 – 25.68) | 30 |
+| Counter | ms | 0.0231 (0.0223 – 0.0314) | 1.19 (0.933 – 1.42) | 30 |
+| Keyed list | ms | 0.133 (0.108 – 0.173) | 5.76 (3.92 – 7.24) | 30 |
+| 300 bindings | ms | 1.47 (1.31 – 1.71) | 31.55 (29.29 – 37.42) | 30 |
 
 ### CPU time per build
 
@@ -60,11 +185,12 @@ Four client apps use Svelte with its official Vite plugin. The four-route site a
 
 | Workload | Unit | Zvelte | Svelte | n each |
 | --- | --- | ---: | ---: | ---: |
-| Counter | ms | 1.63 (1.45 – 1.67) | 722.17 (706.81 – 764.95) | 10 |
-| Keyed list | ms | 1.76 (1.6 – 1.99) | 738.09 (719.92 – 796.54) | 10 |
-| 300 bindings | ms | 4.1 (3.78 – 4.48) | 929.74 (904.21 – 949.65) | 10 |
-| 50 children | ms | 5.37 (5.05 – 6) | 1,010.04 (989.21 – 1,054.82) | 10 |
-| 4 routes · Kit | ms | 2.52 (2.35 – 3.64) | 3,354.19 (3,290.56 – 3,688.37) | 10 |
+| Counter | ms | 2.87 (2.17 – 4.42) | 1,281.62 (1,073.52 – 2,173.43) | 10 |
+| Keyed list | ms | 3.13 (2.37 – 3.71) | 1,207.86 (952.99 – 1,285.92) | 10 |
+| 300 bindings | ms | 5.32 (4.95 – 11.31) | 1,578.02 (1,439.4 – 1,901.39) | 10 |
+| 50 children | ms | 6.95 (5.9 – 7.42) | 1,849.82 (1,532.5 – 2,419.96) | 10 |
+| Task list | ms | 3.56 (3.07 – 4.33) | 1,393.48 (1,277.85 – 1,637.77) | 10 |
+| 4 routes · Kit | ms | 4.56 (3.69 – 5.85) | 7,003.91 (6,251.06 – 9,721.09) | 10 |
 
 The warm pass removes CLI startup and disk reads. Rust parses, validates and emits HTML and JS. Svelte generates client module code and metadata with imports left for a bundler. The grid contains 300 separate expressions. It stresses code generation even though it is a single file. Parallel CPU time can exceed elapsed time.
 
@@ -78,11 +204,12 @@ All site files · sum of file sizes
 
 | Workload | Unit | Zvelte | Svelte | n each |
 | --- | --- | ---: | ---: | ---: |
-| Counter | KiB | 4.51 | 32.2 | 1 |
-| Keyed list | KiB | 8.86 | 39.44 | 1 |
-| 300 bindings | KiB | 82.45 | 54.34 | 1 |
-| 50 children | KiB | 120.68 | 44.86 | 1 |
-| 4 routes · Kit | KiB | 14.4 | 93.29 | 1 |
+| Counter | KiB | 3.62 | 32.2 | 1 |
+| Keyed list | KiB | 8.39 | 39.44 | 1 |
+| 300 bindings | KiB | 35.08 | 54.34 | 1 |
+| 50 children | KiB | 56.34 | 44.86 | 1 |
+| Task list | KiB | 10.57 | 44.16 | 1 |
+| 4 routes · Kit | KiB | 13.28 | 92.78 | 1 |
 
 ### Compressed output
 
@@ -90,11 +217,14 @@ Same inventory · gzip level 9 per file
 
 | Workload | Unit | Zvelte | Svelte | n each |
 | --- | --- | ---: | ---: | ---: |
-| Counter | KiB | 1.71 | 12.84 | 1 |
-| Keyed list | KiB | 2.97 | 15.53 | 1 |
-| 300 bindings | KiB | 11.93 | 17.06 | 1 |
-| 50 children | KiB | 6.38 | 15.31 | 1 |
-| 4 routes · Kit | KiB | 4.85 | 37.15 | 1 |
+| Counter | KiB | 1.46 | 12.84 | 1 |
+| Keyed list | KiB | 2.88 | 15.53 | 1 |
+| 300 bindings | KiB | 2.74 | 17.06 | 1 |
+| 50 children | KiB | 5.7 | 15.31 | 1 |
+| Task list | KiB | 3.56 | 17.33 | 1 |
+| 4 routes · Kit | KiB | 4.58 | 36.81 | 1 |
+
+The 51-component app occupied 56.34 KiB in Zvelte and 44.86 KiB in Svelte before compression. With gzip those totals were 5.7 and 15.31 KiB. A small download can still leave more source for the browser to process.
 
 > A 4-route total includes every prerendered page and shared chunk once. A visitor may fetch only some files. The browser tests used uncompressed localhost responses. Compressed sizes here are estimates of payload bytes, with no HTTP overhead.
 
@@ -108,10 +238,10 @@ A synthetic click changes a scalar, all 300 grid values or all 50 child props. T
 
 | Workload | Unit | Zvelte | Svelte | n each |
 | --- | --- | ---: | ---: | ---: |
-| Single counter | µs | 4.19 (3.88 – 4.97) | 12.39 (11.41 – 15.21) | 10 |
-| Change 300 cells | µs | 158.65 (142.38 – 172.87) | 141.33 (127.12 – 162.15) | 10 |
-| Leave 300 cells untouched | µs | 5.1 (4.37 – 5.55) | 22.15 (20.6 – 38.95) | 10 |
-| Update 50 child props | µs | 52.3 (47.26 – 81.52) | 86.08 (72.79 – 119.03) | 10 |
+| Single counter | µs | 4.7 (4.05 – 5.77) | 14.36 (13.11 – 18.26) | 10 |
+| Change 300 cells | µs | 164.2 (153.64 – 316.62) | 191.88 (169.09 – 328.59) | 10 |
+| Leave 300 cells untouched | µs | 5.75 (4.73 – 11.3) | 30.22 (27.87 – 62.02) | 10 |
+| Update 50 child props | µs | 58.77 (51.06 – 77.21) | 124.55 (92.09 – 186.53) | 10 |
 
 ### JavaScript heap
 
@@ -119,15 +249,26 @@ A synthetic click changes a scalar, all 300 grid values or all 50 child props. T
 
 | Workload | Unit | Zvelte | Svelte | n each |
 | --- | --- | ---: | ---: | ---: |
-| Empty list after use | MiB | 1.34 (1.33 – 1.34) | 1.69 (1.69 – 1.69) | 10 |
-| With 5,000 rows | MiB | 1.64 (1.64 – 1.64) | 3.65 (3.64 – 3.65) | 10 |
-| Paired increase | MiB | 0.304 (0.304 – 0.31) | 1.96 (1.95 – 1.96) | 10 |
+| Empty list after use | MiB | 1.34 (1.33 – 1.34) | 1.69 (1.68 – 1.69) | 10 |
+| With 5,000 rows | MiB | 1.64 (1.64 – 1.64) | 3.64 (3.64 – 3.65) | 10 |
+| Paired increase | MiB | 0.298 (0.297 – 0.311) | 1.96 (1.95 – 1.96) | 10 |
 
-Zvelte groups simple text subscriptions by the state property they read. A change to the other counter can skip the 300 expressions. Complex expressions still run conservatively. Heap figures cover retained JavaScript memory and exclude native DOM and GPU memory.
+| Grid probe · one click outside timing | Zvelte | Svelte |
+| --- | --- | --- |
+| Unrelated click · text data reads | 0 | 0 |
+| Unrelated click · DOM mutations | 0 | 0 |
+| Grid increment · text data reads | 0 | 0 |
+| Grid increment · DOM mutations | 300 | 300 |
 
-Changing all 300 cells took 158.65 µs per click for Zvelte and 141.33 µs for Svelte. Updating only the second counter took 5.1 µs and 22.15 µs respectively. The list heap test uses integer keys and simple rows. Components with actions or local state can retain more memory.
+An independent [DOM probe](data/grid-probe.json) counted reads through the text data getter and mutations inside the grid. Zvelte groups the 300 arithmetic expressions under the count key. Other expressions that call functions or read mutable objects still take a conservative path. Neither side rewrote cells during the unrelated update. Getter reads are only one kind of browser work.
 
-> The middle 80% of the full-grid timings overlap. The difference between the medians is less decisive here than in the unrelated-counter test.
+Heap figures cover retained JavaScript memory and exclude native DOM and GPU memory.
+
+Changing all 300 cells took 164.2 µs per click for Zvelte and 191.88 µs for Svelte. Updating only the second counter took 5.75 µs and 30.22 µs respectively. The list heap test uses integer keys and simple rows. Components with actions or local state can retain more memory.
+
+> The middle 80% of full-grid timings overlap. The medians alone do not establish a consistent advantage.
+
+The lower median switched sides between the first optimization pass and the final run. Svelte timings changed too. The DOM probe can verify fewer reads, but these runs cannot isolate the effect of that change on end-to-end timing.
 
 ## Did the same 1,000 rows survive?
 
@@ -139,10 +280,10 @@ Both templates use unique integer keys. The harness verifies the visible text an
 
 | Workload | Unit | Zvelte | Svelte | n each |
 | --- | --- | ---: | ---: | ---: |
-| Create 1,000 | ms | 19.15 (17.69 – 22.71) | 18.46 (17.47 – 21.81) | 10 |
-| Clear 1,001 | ms | 2.01 (1.77 – 2.36) | 2.04 (1.94 – 2.8) | 10 |
-| Create 5,000 | ms | 93.25 (90.77 – 98.24) | 95.08 (89.62 – 118.68) | 10 |
-| Clear 5,000 | ms | 9.8 (9.36 – 10.25) | 9.83 (9.35 – 12.16) | 10 |
+| Create 1,000 | ms | 24.39 (21.44 – 34.05) | 23.92 (22.81 – 28.66) | 10 |
+| Clear 1,001 | ms | 2.56 (2.37 – 3.22) | 2.75 (2.41 – 3.39) | 10 |
+| Create 5,000 | ms | 116.45 (110.69 – 161.11) | 121.5 (119.22 – 153.59) | 10 |
+| Clear 5,000 | ms | 12.58 (11.58 – 15.48) | 13.76 (11.99 – 15.79) | 10 |
 
 ### Change an existing list
 
@@ -150,9 +291,9 @@ Both templates use unique integer keys. The harness verifies the visible text an
 
 | Workload | Unit | Zvelte | Svelte | n each |
 | --- | --- | ---: | ---: | ---: |
-| Increment an unrelated counter | ms | 0.213 (0.194 – 0.243) | 0.28 (0.249 – 0.356) | 10 |
-| Append one row | ms | 0.92 (0.844 – 1.19) | 1.29 (1.18 – 2.25) | 10 |
-| Reverse the list | ms | 20.4 (18.66 – 24.16) | 57.93 (54.94 – 66.47) | 10 |
+| Increment an unrelated counter | ms | 0.285 (0.24 – 0.354) | 0.393 (0.339 – 0.456) | 10 |
+| Append one row | ms | 1.27 (1.02 – 1.5) | 1.55 (1.23 – 1.86) | 10 |
+| Reverse the list | ms | 25.63 (23.37 – 33.04) | 73.49 (69.83 – 88.96) | 10 |
 
 | Existing nodes retained | Zvelte | Svelte |
 | --- | --- | --- |
@@ -160,11 +301,13 @@ Both templates use unique integer keys. The harness verifies the visible text an
 | Append | 1,000 / 1,000 | 1,000 / 1,000 |
 | Reverse by key | 1,000 / 1,000 | 1,000 / 1,000 |
 
+Creating 5,000 rows took 116.45 ms and 121.5 ms. Their p10–p90 intervals overlap. For reversing 1,000 existing rows the intervals were 23.37–33.04 ms and 69.83–88.96 ms.
+
 > Both implementations passed a reference equality check for every original row on all three actions. A separate [browser test](checks/runtime.mjs) also checks focus, typed values, object replacement, row actions, nested components and slot updates in Zvelte. Moving many live nodes can cost more than discarding them. The benchmark includes forced layout.
 
 ## What the browser sees first
 
-Ten fresh browser contexts per app, one local static server, uncompressed responses and no network throttling. The first button is a DOM marker. First contentful paint measures visible content. Neither establishes that event handlers are ready.
+Ten fresh browser contexts per app, one local static server, uncompressed responses and no network throttling. The first button is a DOM marker, including the submit button on the task list. First contentful paint measures visible content. Neither establishes that event handlers are ready.
 
 ### First contentful paint
 
@@ -172,32 +315,34 @@ Browser paint timing · navigation start to FCP
 
 | Workload | Unit | Zvelte | Svelte | n each |
 | --- | --- | ---: | ---: | ---: |
-| Counter | ms | 53.54 (43.5 – 59.61) | 50.45 (48.55 – 59.18) | 10 |
-| Keyed list | ms | 51.87 (42.91 – 65.65) | 52.93 (49.93 – 55.06) | 10 |
-| 300 bindings | ms | 64.04 (53.88 – 76.74) | 62.43 (56.57 – 74.36) | 10 |
-| 50 children | ms | 56.26 (51.03 – 60.73) | 56.21 (50.6 – 70.78) | 10 |
-| 4 routes · Kit | ms | 41.33 (39.83 – 46.57) | 47.75 (46.49 – 55.71) | 10 |
+| Counter | ms | 66.1 (50.4 – 85.1) | 60.94 (55.64 – 84.25) | 10 |
+| Keyed list | ms | 60.14 (57.47 – 81.94) | 67.29 (60.19 – 75.01) | 10 |
+| 300 bindings | ms | 76.33 (72.75 – 141.88) | 82.68 (78.45 – 135.68) | 10 |
+| 50 children | ms | 72.93 (63.7 – 115.05) | 78.53 (70.96 – 135.95) | 10 |
+| Task list | ms | 75.93 (62.53 – 110.86) | 80.22 (70.15 – 106.93) | 10 |
+| 4 routes · Kit | ms | 56.97 (53 – 76.77) | 70.93 (64.41 – 99.09) | 10 |
 
-### First increment button
+### First button in the DOM
 
 Mutation observer · navigation start to DOM presence
 
 | Workload | Unit | Zvelte | Svelte | n each |
 | --- | --- | ---: | ---: | ---: |
-| Counter | ms | 36.16 (35.72 – 42.61) | 41.5 (39.49 – 44.68) | 10 |
-| Keyed list | ms | 37.11 (34.55 – 45.87) | 43.91 (39.6 – 46.13) | 10 |
-| 300 bindings | ms | 44.36 (39.47 – 57.9) | 48.08 (42.88 – 53.2) | 10 |
-| 50 children | ms | 45.39 (43.14 – 48.26) | 45.7 (43.19 – 55.98) | 10 |
-| 4 routes · Kit | ms | 31.12 (30 – 34.19) | 33.82 (32.25 – 39.04) | 10 |
+| Counter | ms | 44.38 (38.3 – 57.72) | 49.45 (45.02 – 69.81) | 10 |
+| Keyed list | ms | 49.76 (44.98 – 65.38) | 55.49 (51.53 – 64.09) | 10 |
+| 300 bindings | ms | 56.11 (50.09 – 96.92) | 63.6 (55.97 – 102.84) | 10 |
+| 50 children | ms | 57.23 (51.7 – 94.32) | 65.85 (58.03 – 115.58) | 10 |
+| Task list | ms | 58.34 (48.76 – 88.64) | 65.12 (58.45 – 87.71) | 10 |
+| 4 routes · Kit | ms | 42.71 (39.89 – 53.35) | 46.71 (44.58 – 67.99) | 10 |
 
 | Four-route site | Zvelte | SvelteKit |
 | --- | --- | --- |
 | HTML files checked | 4 | 4 |
-| Root page requests | 2 | 11 |
+| Root page requests | 2 | 12 |
 | Original button retained | 10 of 10 | 10 of 10 |
-| Counter on return after one click | 1 | 0 |
+| Counter on return after one click | 1 | 1 |
 
-Both sites passed client navigation and retained the original prerendered button. The harness checked its click handler after startup. This demonstrates reuse on this page. FCP and button appearance do not measure hydration duration. Zvelte keeps a counter above its router. Each Kit page owns its counter, which explains the different return values.
+Both sites passed client navigation and retained the original prerendered button. The harness checked its click handler after startup. This demonstrates reuse on this page. FCP and button appearance do not measure hydration duration. Zvelte uses a shared root counter and Kit uses a shared layout. Both preserve the value across all four pages.
 
 ## Starting the app and editing it are different waits
 
@@ -209,18 +354,22 @@ Each session starts a server, opens the counter, clicks once, then changes the h
 
 | Workload | Unit | Zvelte | Svelte | n each |
 | --- | --- | ---: | ---: | ---: |
-| First successful HTML response | ms | 5.06 (4.82 – 5.63) | 435.98 (425.91 – 446.42) | 8 |
-| Button detected from startup | ms | 50.3 (49.55 – 51.61) | 635.68 (626.22 – 651.13) | 8 |
-| Save to updated heading | ms | 167.99 (149.21 – 189.7) | 52.34 (45.43 – 59.14) | 8 |
+| First successful HTML response | ms | 7.99 (5.53 – 12.03) | 577.08 (538.84 – 609.93) | 8 |
+| Button detected from startup | ms | 61.3 (54.97 – 64.91) | 801.49 (776.03 – 860.25) | 8 |
+| Save to updated heading | ms | 30.33 (18.44 – 36.55) | 58.39 (51.87 – 65.9) | 8 |
 
 | After editing | Zvelte | Svelte + Vite |
 | --- | --- | --- |
-| Full page loads | 8 in 8 edits | 0 in 8 edits |
-| Counter still at 1 | 0 of 8 | 0 of 8 |
+| Full page loads | 0 in 8 edits | 0 in 8 edits |
+| Counter still at 1 | 8 of 8 | 0 of 8 |
 
-Zvelte uses EventSource to trigger a full page reload. Vite can replace a component without reloading the page. The table shows whether the edited component kept its counter. The 5 ms HTTP probe interval limits startup precision.
+Rust Zvelte reuses parsed components when their source matches. This client-only heading edit can reuse generated JS with source maps disabled. EventSource sends the changed text to mounted nodes. Compatible CSS edits can also patch in place. Script and structural changes still reload the page. Vite uses its own HMR channel. The state result applies only to this edit. The 5 ms HTTP probe interval limits startup precision.
 
-## The request pattern changes the result
+On this heading, the Zvelte median went from 175.27 ms to 30.33 ms. The Svelte median went from 60.49 ms to 58.39 ms. Both counters live in the edited component. Other component boundaries can yield different state retention.
+
+Two separate, untimed checks cover [state and focus after text and style edits](checks/hot.mjs) and [cache reuse when one of 51 components changes](checks/incremental.mjs). The latter compares artifact modification times, node identity and recovery after a parse error.
+
+## Development HTTP, measured separately
 
 A Python client sent the same JSON and checked the sum of 128 integers on every response. Zvelte used its Python worker. SvelteKit used a JavaScript server route. The client opened a fresh local connection per POST. These results apply to the development stacks.
 
@@ -230,10 +379,10 @@ A Python client sent the same JSON and checked the sum of 128 integers on every 
 
 | Workload | Unit | Zvelte | Svelte | n each |
 | --- | --- | ---: | ---: | ---: |
-| 1 client · typical request | ms | 0.39 (0.347 – 0.436) | 1.44 (1.36 – 1.74) | 8 |
-| 1 client · batch p95 | ms | 0.475 (0.39 – 0.585) | 1.87 (1.68 – 2.42) | 8 |
-| 8 clients · typical request | ms | 5.52 (5.2 – 6.71) | 9.3 (8.21 – 13.37) | 8 |
-| 8 clients · batch p95 | ms | 7.17 (6.47 – 8.74) | 11.54 (9.27 – 15.95) | 8 |
+| 1 client · typical request | ms | 0.632 (0.532 – 0.724) | 2.54 (2.17 – 3.26) | 8 |
+| 1 client · batch p95 | ms | 0.856 (0.754 – 1.04) | 3.6 (3.05 – 4.88) | 8 |
+| 8 clients · typical request | ms | 7.01 (6.84 – 7.77) | 17.16 (16.05 – 20.22) | 8 |
+| 8 clients · batch p95 | ms | 9.73 (9.22 – 10.71) | 20.58 (18.25 – 26.15) | 8 |
 
 ### Completed requests per second
 
@@ -241,8 +390,8 @@ Median batch rate · higher is better
 
 | Workload | Unit | Zvelte | Svelte | n each |
 | --- | --- | ---: | ---: | ---: |
-| 1 sequential client | req/s | 2,262.3 (2,052.53 – 2,597.62) | 646.21 (542.46 – 688.23) | 8 |
-| 8 concurrent clients | req/s | 1,407.76 (1,149.3 – 1,502.93) | 812.25 (576.87 – 928.02) | 8 |
+| 1 sequential client | req/s | 1,403.65 (1,216.84 – 1,642.36) | 364.65 (287.08 – 422.28) | 8 |
+| 8 concurrent clients | req/s | 1,071.67 (965.79 – 1,100.52) | 447.21 (379.63 – 485.25) | 8 |
 
 > The Rust server waits for socket readiness on Linux and reuses a buffered Python worker. Client overhead, HTTP parsing, serialization and development middleware are all included. The harness verified the sum on all 3,200 measured responses. Production throughput and language speed cannot be inferred from these short batches.
 
@@ -256,10 +405,11 @@ Zvelte checks the component graph and template references. The Svelte checker al
 
 | Workload | Unit | Zvelte | Svelte | n each |
 | --- | --- | ---: | ---: | ---: |
-| Counter | ms | 1.43 (1.15 – 1.76) | 2,022.05 (1,619.98 – 2,273.39) | 4 |
-| Keyed list | ms | 1.58 (1.21 – 1.81) | 1,877 (1,653.99 – 2,878.32) | 4 |
-| 300 bindings | ms | 2.04 (1.63 – 2.16) | 2,108.57 (1,853.48 – 2,225.61) | 4 |
-| 50 children | ms | 2.61 (2.37 – 3.32) | 2,242.18 (1,978.78 – 3,084.33) | 4 |
+| Counter | ms | 2.24 (2.03 – 2.35) | 2,477.17 (2,459.15 – 2,525.41) | 4 |
+| Keyed list | ms | 2.07 (1.87 – 2.29) | 2,631.98 (2,584.87 – 2,671.68) | 4 |
+| 300 bindings | ms | 3.89 (3.42 – 4.18) | 3,039.68 (2,996.98 – 3,415.81) | 4 |
+| 50 children | ms | 4.37 (4.04 – 4.4) | 3,090.92 (3,034.87 – 3,135.1) | 4 |
+| Task list | ms | 2.71 (2.58 – 3.15) | 2,809.44 (2,668.82 – 3,045.34) | 4 |
 
 ### CPU time per check
 
@@ -267,81 +417,49 @@ Zvelte checks the component graph and template references. The Svelte checker al
 
 | Workload | Unit | Zvelte | Svelte | n each |
 | --- | --- | ---: | ---: | ---: |
-| Counter | ms | 1.24 (0.979 – 1.49) | 3,352.86 (2,655.66 – 3,796.06) | 4 |
-| Keyed list | ms | 1.33 (1.05 – 1.56) | 3,007.77 (2,681.39 – 4,580.64) | 4 |
-| 300 bindings | ms | 1.85 (1.49 – 1.94) | 3,540.74 (3,113.92 – 3,685.26) | 4 |
-| 50 children | ms | 2.37 (2.15 – 3.09) | 3,668.44 (3,202.11 – 4,987.15) | 4 |
+| Counter | ms | 1.98 (1.78 – 2.1) | 4,452.9 (4,350.66 – 4,480.51) | 4 |
+| Keyed list | ms | 1.88 (1.67 – 2.07) | 4,778.01 (4,573.93 – 4,818.51) | 4 |
+| 300 bindings | ms | 3.62 (3.16 – 3.85) | 5,524.59 (5,352.23 – 6,268.63) | 4 |
+| 50 children | ms | 4.12 (3.82 – 4.2) | 5,607.9 (5,462.7 – 5,745.35) | 4 |
+| Task list | ms | 2.42 (2.3 – 2.86) | 5,084.53 (4,826.17 – 5,613.82) | 4 |
 
 | Single-file probe | Zvelte check | svelte-check |
 | --- | --- | --- |
 | Valid control | Accepted | Accepted |
 | Unknown template variable | Error | Accepted |
 | Mismatched closing tag | Error | Error |
-| Invalid JavaScript | Accepted | Error |
+| Invalid script assignment | Error | Error |
 | Clickable div without keyboard support | Accepted | Warning |
 | Unused CSS selector | Accepted | Warning |
 
-“Accepted” means the checker returned successfully with no warning for that fixture. The default Svelte probe for an unknown reference returned “Accepted”. With checkJs enabled in a separate jsconfig, it reported the missing name. Zvelte missed the invalid JavaScript assignment and gave no warning on the accessibility or unused CSS probes.
+Accepted means the process exited successfully without a reported warning. The invalid assignment used Python syntax in Zvelte and JavaScript syntax in Svelte. With JS diagnostics enabled, the separate [checkJs probe](data/check-js.log) shows how Svelte diagnostics depend on configuration.
 
-## What changed in Rust Zvelte?
+## What does the comparison cover?
 
-The earlier run used the same five fixtures, machine and package versions. The latest run adds identity assertions outside the timed operations. These runs took place at different times. Cache state and system load can affect comparisons. The percentage is the change in the displayed metric, so a positive time means a slowdown.
+The local Rust source includes a Python frontend compiler that is absent from the published Zvelte 0.6.0 wheel. All six Zvelte components use Python syntax, including the 50 child files. The Svelte side uses the official npm compiler and Vite plugin.
 
-| Workload | Unit | Earlier Rust | Current Rust | Change |
-| --- | --- | --- | --- | --- |
-| Build · counter | ms | 1.94 | 1.82 | -5.8% |
-| Build · 51 components | ms | 7.31 | 5.56 | -23.9% |
-| Build · routes | ms | 2.86 | 2.69 | -5.8% |
-| Gzip · counter | KiB | 1.36 | 1.71 | +25.8% |
-| Gzip · keyed list | KiB | 1.77 | 2.97 | +67.6% |
-| Gzip · 51 components | KiB | 6.34 | 6.38 | +0.6% |
-| Single counter | µs | 3.7 | 4.19 | +13.1% |
-| Change 300 cells | µs | 127.7 | 158.65 | +24.2% |
-| Leave 300 cells untouched | µs | 93.12 | 5.1 | -94.5% |
-| Change 50 child props | µs | 55.2 | 52.3 | -5.3% |
-| Create 5,000 rows | ms | 93.63 | 93.25 | -0.4% |
-| Clear 5,000 rows | ms | 11.96 | 9.8 | -18.1% |
-| Unrelated counter · 1,000 rows | ms | 19.37 | 0.213 | -98.9% |
-| Append one row | ms | 20.7 | 0.92 | -95.6% |
-| Reverse 1,000 rows | ms | 19.31 | 20.4 | +5.7% |
-| Rows retained on reverse | rows | 0 | 1,000 | From zero |
-| 5,000-row heap increase | MiB | 0.877 | 0.304 | -65.3% |
-| Route FCP | ms | 42.05 | 41.33 | -1.7% |
-| Edit to DOM | ms | 384.78 | 167.99 | -56.3% |
-| RPC · single client | ms | 10.78 | 0.39 | -96.4% |
-| RPC · eight clients | req/s | 1,190.64 | 1,407.76 | +18.2% |
+Adding a task took 75.25 µs in Zvelte and 222.42 µs in Svelte. The unrelated grid counter took 5.75 µs and 30.22 µs respectively. These gaps are fractions of a millisecond. The difference on a large list reversal was 47.86 ms including layout. Choose the workload closest to your app.
 
-The list now includes reconciliation code. Its compressed app size changed from 1.77 to 2.97 KiB. On the same fixture the additional JavaScript heap for 5,000 mounted rows changed from 0.877 to 0.304 MiB. More complex row bindings take a different path.
-
-> The old build retained the prerendered button in 0 of 10 sessions. The new build retained it in 10 of 10. The old list recreated rows on reversal. The current version reuses matching nodes even when their index changes. Compare the [earlier medians](baseline/summary.csv), [earlier environment](baseline/environment.json), [current fingerprints](data/environment.json) and [implementation notes](README.md).
-
-Compared with the previous Rust run, updating all 300 grid cells went from 127.7 to 158.65 µs. Reversal went from 19.31 to 20.4 ms. The baseline used a different DOM strategy, so the same visual result concealed a difference in focus and local state preservation.
-
-## What to choose for a real project
-
-Use the measurements that correspond to the work your app actually does. A small Python tool, an editable data table and a routed public site place different demands on a framework.
-
-| Decision | Rust Zvelte · local build | Svelte 5 and SvelteKit |
+| Area | Zvelte Python frontend | Official Svelte |
 | --- | --- | --- |
-| Small local tools | Very short local builds and small compressed artifacts. Python functions can live in the component. | A JavaScript build toolchain adds startup cost. The runtime can be shared across components. |
-| Long-lived lists | Retained the original elements. Check focus and row-local state in target browsers, especially those without moveBefore. | [Keyed each blocks](https://svelte.dev/docs/svelte/each) retained the tested elements across reordering and appending. |
-| State and styles | Plain assignments, typed state, scoped CSS and built-in utility engines. | [Runes](https://svelte.dev/docs/svelte/$state), scoped CSS and Vite integrations. Utility engines were outside these workloads. |
-| Backend | Python worker with HTTP, SSE and WebSocket support. Optional Rust via native libraries or browser WASM. | [SvelteKit server routes](https://svelte.dev/docs/kit/routing) use JS or TS. An existing Python service can expose an API to the browser. |
-| Routing and delivery | Static pages at build time. The current CLI has no production worker host. Keep server files private and review source maps. | [Kit adapters](https://svelte.dev/docs/kit/adapters) support static or server deployments. Only static builds and the development endpoint were tested. |
-| Tooling | The compiler uses the Rust standard library. This release binary is 1.21 MiB. Editor support is on the project roadmap. | [Official editor tools](https://svelte.dev/docs/svelte/getting-started) and a configurable checker. Dependency install time was excluded. |
+| Source | Python subset, templates and scoped CSS | Svelte 5 runes, JavaScript, templates and scoped CSS |
+| Browser | Rust emits JavaScript ahead of time. No Python interpreter or RPC requests in these six apps. | Vite bundles compiled JavaScript and Svelte runtime code. |
+| List strategy | Array replacement for the integer list and mutations for the task list. | Raw state for immutable list replacements and reactive objects for tasks. |
+| Toolchain | RustPython parses UI scripts. The measured CLI binary is 5.15 MiB. | Svelte compiler, official Vite plugin and SvelteKit for routes. Dependency installation was excluded. |
+| Limits | See [frontend support](../docs/PYTHON_FRONTEND.md) before moving existing Python code into a component. | The checker and development server do different work from their Zvelte counterparts. |
 
-> For further work, profile large list moves, per-row heap use and JavaScript validation. Test real application components before making a framework choice.
+> The change section uses the previous Python fixtures. The older JavaScript-authored baseline used a different toolchain and is excluded.
 
 ## Scope and reproducibility
 
 Ubuntu 26.04.1 LTS · 6.18.58.1-microsoft-standard-WSL2 · Intel(R) Core(TM) i5-10210U CPU @ 1.60GHz · 8 logical CPUs · 15.4 GiB visible memory.
 
-Rust Zvelte 0.4.0 (base 207501c + local changes) · Svelte 5.61.0 · Vite 8.4.2 · SvelteKit 3.5.2. Plugin 7.3.3, adapter-static 4.0.1, svelte-check 4.8.0, TypeScript 6.0.3, Node v26.15.0, npm 11.21.3, rustc 1.100.1 (20ddd0171 2026-11-25), Python 3.15.2, Playwright 1.66.0 and Chromium 160.0.8195.19.
+Zvelte Python frontend (Rust source · CLI 0.6.0 · base 71dabaa + local changes) · Svelte 5.61.0 · Vite 8.4.2 · SvelteKit 3.5.2. Plugin 7.3.3, adapter-static 4.0.1, svelte-check 4.8.0, TypeScript 6.0.3, Node v22.24.0, npm 10.9.9, rustc 1.101.0 (4fe83d837 2026-12-22), Python 3.15.2, Playwright 1.66.0 and Chromium 160.0.8195.19.
 
 Each paired CLI and browser round alternated the first tool. Tests used fresh processes or browser contexts after warm-ups. Median and p10–p90 describe observed samples. The ranges are descriptive and small differences can be noise. Sizes use binary units. All builds used minification, hashing and no source maps.
 
 This is one WSL laptop and one browser. Mobile performance, production HTTP capacity, long-running memory behavior, real network conditions, full accessibility, security and ecosystem quality cannot be inferred from these results. The development endpoint compares entire stacks. It cannot rank Python against JavaScript.
 
-Open the [measurement protocol](METHOD.md), [reproduction guide](README.md), [fixture generator](fixtures.mjs) or [CSV summary](data/summary.csv). Raw data includes [process records](data/process.json), [compiler batches](data/warm.json), [memory](data/memory.json), [assets](data/assets.json), [browser samples](data/browser.json), [development edits](data/dev.json), [HTTP requests](data/rpc.json) and [diagnostics](data/diagnostics.json).
+See [source and binary hashes](data/environment.json) and [Chromium version](data/browser-meta.json). Open the [measurement protocol](METHOD.md), [reproduction guide](README.md), [fixture generator](fixtures.mjs) or [CSV summary](data/summary.csv). Raw data includes [process records](data/process.json), [compiler batches](data/warm.json), [memory](data/memory.json), [assets](data/assets.json), [browser samples](data/browser.json), [development edits](data/dev.json), [HTTP requests](data/rpc.json) and [diagnostics](data/diagnostics.json).
 
 For implementation context see the [Zvelte DOM generator](../src/compiler/js_codegen.rs), [dev server](../src/devserver/server.rs), [project roadmap](../ROADMAP.md), [Svelte compiler API](https://svelte.dev/docs/svelte/svelte-compiler), [hydration API](https://svelte.dev/docs/svelte/imperative-component-api), [Svelte checker](https://svelte.dev/docs/cli/sv-check) and [static adapter](https://svelte.dev/docs/kit/adapter-static). All timings come from local runs.

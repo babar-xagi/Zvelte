@@ -176,6 +176,7 @@ pub struct JsCodegen<'a> {
     extra_wasm_bridge: &'a str,
     hydrate: bool,
     keyed: bool,
+    omit_lifecycle: bool,
     maps: bool,
     router_enabled: bool,
     router_mode: &'a str,
@@ -224,6 +225,7 @@ impl<'a> JsCodegen<'a> {
             extra_wasm_bridge: "",
             hydrate: false,
             keyed: false,
+            omit_lifecycle: false,
             maps: false,
             router_enabled: false,
             router_mode: "history",
@@ -859,6 +861,16 @@ impl<'a> JsCodegen<'a> {
         delta
     }
 
+    fn client_code<'b>(&self, script: &'b ScriptBlock) -> Cow<'b, str> {
+        if script.compiled_python {
+            // Rust already resolved lexical scope. A second source rewrite
+            // would duplicate update() calls and mis-handle shadowed names.
+            Cow::Borrowed(&script.code)
+        } else {
+            Cow::Owned(self.compile_client_script(&script.code))
+        }
+    }
+
     fn compile_client_script(&self, code: &str) -> String {
         let mut out = String::with_capacity(code.len() + 64);
         let mut brace_depth = 0i32;
@@ -1359,7 +1371,9 @@ impl<'a> JsCodegen<'a> {
     }
     return null;
   }
-  let __root_mounted = false;
+"##);
+        if !self.omit_lifecycle {
+            emit_str!(self, &mut sb, None, r##"  let __root_mounted = false;
   const __post_mount_queue = [];
   function __schedule_mount(fn) {
     if (__root_mounted) fn();
@@ -1410,6 +1424,8 @@ impl<'a> JsCodegen<'a> {
 
 "##
         );
+
+        }
 
         // Emit Zvelte v0.3.0 Client-Side Router Runtime when routing tags/APIs are used
         if self.router_enabled || Self::component_uses_routing(comp) {
@@ -1762,7 +1778,7 @@ impl<'a> JsCodegen<'a> {
         // Inject user client-side JavaScript scripts (compiled with Svelte-style reactivity)
         for script in &comp.scripts {
             if script.lang == ScriptLang::Js && script.context == ScriptContext::Client {
-                let compiled_client = self.compile_client_script(&script.code);
+                let compiled_client = self.client_code(script);
                 if !compiled_client.is_empty() {
                     emit_str!(self, &mut sb, Some(script.line), "\n  // User Client Script\n");
                     for (offset, cline) in compiled_client.lines().enumerate() {
@@ -1807,11 +1823,14 @@ impl<'a> JsCodegen<'a> {
         if self.hydrate {
             emit_str!(self, &mut sb, None, "    __finish(root);\n");
         }
+        if !self.omit_lifecycle {
+            emit_str!(self, &mut sb, None, "    __flush_post_mounts();\n");
+        }
         emit_str!(
             self,
             &mut sb,
             None,
-            "    __flush_post_mounts();\n    update();\n  });\n})();\n"
+            "    update();\n  });\n})();\n"
         );
 
         sb
@@ -1882,16 +1901,9 @@ impl<'a> JsCodegen<'a> {
             || Self::has_keyed(&n.consequent) || Self::has_keyed(&n.alternate))
     }
 
-    // Group only statically provable single-state reads. Calls, member access,
-    // local variables and mixed expressions stay on the conservative path.
-    fn text_dependency(expr: &str) -> Option<&str> {
-        let body = expr.strip_prefix("state.")?;
-        let end = body.bytes().position(|b| !b.is_ascii_alphanumeric() && b != b'_' && b != b'$')
-            .unwrap_or(body.len());
-        let tail = body[end..].trim();
-        let literal = tail.strip_prefix(['+', '-', '*', '/', '%']).map(str::trim);
-        (end > 0 && (tail.is_empty() || literal.is_some_and(|v| !v.is_empty()
-            && v.bytes().all(|b| b.is_ascii_digit() || b == b'.')))).then_some(&body[..end])
+    fn dependency_argument(&self, expr: &str) -> Cow<'static, str> {
+        let python = expr.contains("__py_") && self.component.scripts.iter().any(|s| s.compiled_python);
+        super::dependencies::argument(expr, python)
     }
 
     fn row_local(&self, nodes: &[Node], item: &str, index: Option<&str>) -> bool {
@@ -1991,6 +2003,7 @@ impl<'a> JsCodegen<'a> {
                             Cow::Borrowed(expr)
                         };
                         let formatted = self.format_expr_cow(&normalized_expr, None);
+                        let dep = self.dependency_argument(&formatted);
                         if is_url {
                             emit_js!(
                                 self,
@@ -2005,7 +2018,7 @@ impl<'a> JsCodegen<'a> {
                                 self,
                                 sb,
                                 Some(node.line),
-                                "    subscribe(() => {{ __attr({}, \"{}\", __safeUrl({})); }});\n",
+                                "    subscribe(() => {{ __attr({}, \"{}\", __safeUrl({})); }}{dep});\n",
                                 el_var,
                                 attr_name_esc,
                                 formatted
@@ -2024,7 +2037,7 @@ impl<'a> JsCodegen<'a> {
                                 self,
                                 sb,
                                 Some(node.line),
-                                "    subscribe(() => {{ __attr({}, \"{}\", {}); }});\n",
+                                "    subscribe(() => {{ __attr({}, \"{}\", {}); }}{dep});\n",
                                 el_var,
                                 attr_name_esc,
                                 formatted
@@ -2165,6 +2178,31 @@ impl<'a> JsCodegen<'a> {
 
                 // Children
                 for child in &node.children {
+                    // A plain element with a scalar text binding needs no
+                    // persistent local names or repeated DOM setup code.
+                    if child.node_type == NodeType::Text && child.hot_text_id.is_none() {
+                        let text = Self::escape_js_string(&child.content);
+                        emit_js!(self, sb, Some(child.line),
+                            "    __put({el_var}, __text({el_var}, \"{text}\"));\n");
+                        continue;
+                    }
+                    if child.node_type == NodeType::Element
+                        && child.tag.as_bytes().first().is_some_and(u8::is_ascii_lowercase)
+                        && self.component_map.is_none_or(|m| !m.contains_key(&child.tag))
+                        && child.attributes.is_empty() && child.events.is_empty()
+                        && child.bindings.is_empty() && child.actions.is_empty()
+                        && child.transitions.is_empty() && child.children.len() == 1
+                        && child.children[0].node_type == NodeType::DynamicText
+                    {
+                        let expr = self.format_expr_cow(&child.children[0].content, None);
+                        let dep = self.dependency_argument(&expr);
+                        if !dep.is_empty() {
+                            let scope = self.scope_attr.as_deref().unwrap_or("");
+                            emit_js!(self, sb, Some(child.line),
+                                "    __leaf({el_var}, \"{}\", \"{scope}\", subscribe, () => ({expr}){dep});\n", child.tag);
+                            continue;
+                        }
+                    }
                     let child_var = self.emit_node(sb, child, el_var.as_str());
                     sb.push_str("    __put(");
                     sb.push_str(el_var.as_str());
@@ -2258,6 +2296,11 @@ impl<'a> JsCodegen<'a> {
             }
             NodeType::Text => {
                 let txt_var = self.next_var("txt");
+                if let Some(id) = node.hot_text_id {
+                    emit_js!(self, sb, Some(node.line),
+                        "    const {txt_var} = window.__zvelteText({id}, __on_scope_cleanup);\n");
+                    return txt_var;
+                }
                 let escaped = Self::escape_js_string(&node.content);
                 sb.push_str("    const ");
                 sb.push_str(txt_var.as_str());
@@ -2272,6 +2315,12 @@ impl<'a> JsCodegen<'a> {
             NodeType::DynamicText => {
                 let dyn_var = self.next_var("txt_dyn");
                 let formatted = self.format_expr_cow(&node.content, None);
+                let dep = self.dependency_argument(&formatted);
+                if !dep.is_empty() {
+                    emit_js!(self, sb, Some(node.line),
+                        "    const {dyn_var} = __bound({parent}, subscribe, () => ({formatted}){dep});\n");
+                    return dyn_var;
+                }
                 let map_entry = Some((self.src_idx, node.line.saturating_sub(1)));
                 let start = sb.len();
                 sb.push_str("    const ");
@@ -2287,11 +2336,6 @@ impl<'a> JsCodegen<'a> {
                 sb.push_str(", ");
                 sb.push_str(&formatted);
                 sb.push_str("); }");
-                if let Some(dep) = Self::text_dependency(&formatted) {
-                    sb.push_str(", \"");
-                    sb.push_str(dep);
-                    sb.push('"');
-                }
                 sb.push_str(");\n");
                 if self.maps {
                     let nl = sb.as_bytes()[start..].iter().filter(|&&b| b == b'\n').count();
@@ -2917,11 +2961,12 @@ impl<'a> JsCodegen<'a> {
         );
 
         for (pname, formatted_expr) in reactive_props {
+            let dep = self.dependency_argument(&formatted_expr);
             emit_js!(
                 self,
                 sb,
                 Some(node.line),
-                "    subscribe(function() {{ {}.setProp(\"{}\", {}); }});\n",
+                "    subscribe(function() {{ {}.setProp(\"{}\", {}); }}{dep});\n",
                 inst_var,
                 pname,
                 formatted_expr
@@ -2964,28 +3009,6 @@ impl<'a> JsCodegen<'a> {
             r#"  function __comp_{}(__init_props, __slots, __bindings, __parent) {{
     __init_props = __init_props || {{}};
     __bindings = __bindings || {{}};
-    const __comp_root = __el(__parent, "span");
-    __comp_root.style.display = "contents";
-    const __mount_callbacks = [];
-    const __destroy_callbacks = [];
-    function onMount(fn) {{ __mount_callbacks.push(fn); }}
-    function onDestroy(fn) {{ __destroy_callbacks.push(fn); }}
-    let __syncing_props = false;
-    function $effect(fn) {{
-      let __c = null;
-      let __init_done = false;
-      const __run = function() {{
-        __init_done = true;
-        if (typeof __c === "function") {{ try {{ __c(); }} catch (_) {{}} }}
-        __c = fn();
-      }};
-      __on_scope_cleanup(function() {{
-        if (typeof __c === "function") {{ try {{ __c(); }} catch (_) {{}} }}
-        __c = null;
-      }});
-      subscribe(__run);
-      if (__root_mounted) __schedule_mount(function() {{ if (!__init_done) __run(); }});
-    }}
     const state = {{
 "#,
             comp_id
@@ -3045,20 +3068,14 @@ impl<'a> JsCodegen<'a> {
             r#"    }
     __recompute_derived();
 
-    const __rt = __runtime(state, __recompute_derived, function() {
-      if (!__syncing_props) {
-        for (const k in __bindings) {
-          if (Object.prototype.hasOwnProperty.call(state, k)) __bindings[k].set(state[k]);
-        }
-      }
-    });
-    const { subscribe, cleanup: __on_scope_cleanup, update } = __rt;
+    const __rt = __child(__parent, state, __recompute_derived, __bindings);
+    const { subscribe, cleanup: __on_scope_cleanup, update, el: __comp_root, onMount, onDestroy, $effect } = __rt;
 "#
         );
 
         for script in &comp.scripts {
             if script.lang == ScriptLang::Js && script.context == ScriptContext::Client {
-                let compiled_client = self.compile_client_script(&script.code);
+                let compiled_client = self.client_code(script);
                 if !compiled_client.is_empty() {
                     emit_str!(
                         self,
@@ -3099,36 +3116,8 @@ impl<'a> JsCodegen<'a> {
             self,
             &mut sb,
             None,
-            r#"    __schedule_mount(function() {
-      let __ran = false;
-      while (__mount_callbacks.length > 0) {
-        __ran = true;
-        const mf = __mount_callbacks.shift();
-        const cleanup = mf();
-        if (typeof cleanup === "function") __destroy_callbacks.push(cleanup);
-      }
-      if (__ran) update();
-    });
-    return {
-      el: __comp_root,
-      setProp: function(k, v) {
-        if (Object.is(state[k], v) && (v === null || typeof v !== "object")) return;
-        __syncing_props = true;
-        try {
-          state[k] = v;
-          update();
-        } finally {
-          __syncing_props = false;
-        }
-      },
-      destroy: function() {
-        while (__destroy_callbacks.length > 0) {
-          const df = __destroy_callbacks.pop();
-          try { df(); } catch (_) {}
-        }
-        __clear_scope(__rt.root);
-      }
-    };
+            r#"    __rt.mount();
+    return __rt;
   }
 
 "#
@@ -3215,6 +3204,14 @@ impl<'a> JsCodegen<'a> {
 
         let mut root_gen = JsCodegen::new(&root_loaded.component, project_name);
         root_gen.hydrate = ssr_html.is_some();
+        // Child factories share the lifecycle queue. For a single component
+        // check both original and lowered scripts (Python decorators).
+        root_gen.omit_lifecycle = minify && graph.components.len() == 1
+            && root_loaded.component.effects.is_empty()
+            && ["onMount", "onDestroy", "$effect"].iter().all(|hook| {
+                !root_loaded.source_text.contains(hook)
+                    && !root_loaded.component.scripts.iter().any(|s| s.code.contains(hook))
+            });
         root_gen.keyed = graph.components.iter().skip(1).any(|c| Self::has_keyed(&c.component.root_nodes));
         root_gen.maps = emit_source_map;
         root_gen.expand_variant_groups = expand_groups;
@@ -3252,7 +3249,10 @@ impl<'a> JsCodegen<'a> {
                     full_mappings.pop();
                 }
 
-                full_js.reserve((graph.components.len() - 1) * 3072);
+                let shared = include_str!("runtime/child.js");
+                full_js.reserve(shared.len() + (graph.components.len() - 1) * 1024);
+                full_js.push_str(shared);
+                if emit_source_map { full_mappings.resize(full_mappings.len() + shared.lines().count(), None); }
                 for (idx, child) in graph.components.iter().enumerate().skip(1) {
                     let mut child_gen = JsCodegen::new(&child.component, project_name);
                     child_gen.maps = emit_source_map;

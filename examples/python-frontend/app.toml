@@ -1,0 +1,11 @@
+[project]
+name = "Python task list"
+entry = "app.zvelte"
+
+[dev]
+port = 3013
+
+[build]
+ssr = true
+minify = true
+source_maps = false

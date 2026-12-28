@@ -205,10 +205,16 @@ fn test_python_browser_handlers_do_not_forward_server_expressions() {
         assert_eq!(component.scripts[0].context, ScriptContext::Server);
         assert_eq!(component.scripts[0].code, body);
         let explicit = format!("<script lang='py' context='client'>{body}</script>");
-        assert_eq!(
-            parse_component(&explicit).unwrap_err(),
-            ParseError::UnsupportedPythonClient
-        );
+        if body.contains("def api()") {
+            // Explicit client functions may now return a value.
+            let parsed = parse_component(&explicit).unwrap();
+            assert!(parsed.scripts[0].code.contains("return 42;"));
+        } else {
+            assert!(
+                matches!(parse_component(&explicit), Err(ParseError::PythonClient(_))),
+                "{body}"
+            );
+        }
     }
 }
 
@@ -648,6 +654,7 @@ fn test_all_repo_examples_check_and_build() {
         "10-v040-wasm-memory",
         "11-orders-api",
         "12-python-alert",
+        "python-frontend",
     ];
 
     for ex in examples {
@@ -674,7 +681,7 @@ fn test_all_repo_examples_check_and_build() {
             .unwrap_or_else(|e| panic!("{} failed build: {}", ex, e));
         assert!(res.html_bytes > 0);
         assert!(res.js_bytes > 0);
-        if ex == "12-python-alert" {
+        if matches!(ex, "12-python-alert" | "python-frontend") {
             assert_eq!(res.worker_bytes, 0);
             assert!(!tmp.path().join("dist/worker.py").exists());
         }
@@ -1671,7 +1678,7 @@ fn test_devserver_serves_source_map_and_watches_child_component() {
     let proj_clone = tmp.path().to_path_buf();
     let handle = thread::spawn(move || {
         let mut srv = DevServer::new(&proj_clone, "127.0.0.1", port).expect("bind server");
-        srv.serve(Some(4)).expect("serve 4 requests");
+        srv.serve(Some(5)).expect("serve 5 requests");
     });
 
     let mut connected = None;
@@ -1720,16 +1727,16 @@ fn test_devserver_serves_source_map_and_watches_child_component() {
         assert!(resp.trim_end().ends_with("2"), "expected version 2 after child edit, got: {}", resp);
     }
 
-    // 4. GET /app.js reflects rebuilt child component text
-    {
+    // Dev boot data carries static text independently of the cached JS.
+    for (path, needle) in [("/", "TileBodyV2"), ("/app.js", "TileV2")] {
         let mut s = TcpStream::connect(format!("127.0.0.1:{}", port)).unwrap();
-        s.write_all(b"GET /app.js HTTP/1.1\r\nHost: localhost\r\n\r\n").unwrap();
+        write!(s, "GET {path} HTTP/1.1\r\nHost: localhost\r\n\r\n").unwrap();
         let mut resp = String::new();
         s.read_to_string(&mut resp).unwrap();
-        assert!(resp.contains("TileBodyV2"), "expected rebuilt child markup in /app.js");
+        assert!(resp.contains(needle), "expected {needle} in {path}");
     }
 
-    handle.join().expect("server thread finishes after 4 requests");
+    handle.join().expect("server thread finishes after 5 requests");
 }
 
 
