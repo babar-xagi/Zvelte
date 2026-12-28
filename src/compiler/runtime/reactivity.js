@@ -24,17 +24,9 @@
         current.jobs.push(fn);
         return;
       }
-      if (Array.isArray(key)) {
-        const last = key.map(k => state[k]);
-        current.jobs.push(function() {
-          let dirty = false;
-          for (let i = 0; i < key.length; ++i) {
-            const v = state[key[i]];
-            if (!Object.is(last[i], v) || (v !== null && typeof v === "object")) dirty = true;
-            last[i] = v;
-          }
-          if (dirty) fn();
-        });
+      if (typeof key === "function") {
+        key();
+        current.jobs.push(() => { if (key()) fn(); });
         return;
       }
       // One comparison per distinct primitive dependency, even when hundreds
@@ -116,4 +108,38 @@
     if (scope) el.setAttribute(scope, "");
     __put(el, __bound(el, subscribe, read, key));
     __put(parent, el);
+  }
+  function __series(parent, tag, scope, gap, state, subscribe, key, compute, constants) {
+    const nodes = [], last = [];
+    const start = state[key];
+    for (let i = 0; i < constants.length; ++i) {
+      if (i && gap !== null) __put(parent, __text(parent, gap));
+      const el = __el(parent, tag);
+      if (scope) el.setAttribute(scope, "");
+      last[i] = String(compute(start, constants[i]));
+      const node = __text(el, last[i]);
+      nodes.push(node);
+      __put(el, node);
+      __put(parent, el);
+    }
+    subscribe(function() {
+      const value = state[key];
+      for (let i = 0; i < nodes.length; ++i) {
+        const text = String(compute(value, constants[i]));
+        if (last[i] !== text) nodes[i].data = last[i] = text;
+      }
+    }, key);
+  }
+  function __watch(...get) {
+    let last;
+    return function() {
+      let dirty = !last;
+      if (!last) last = [];
+      for (let i = 0; i < get.length; ++i) {
+        const next = get[i]();
+        if (!Object.is(last[i], next) || (next !== null && typeof next === "object")) dirty = true;
+        last[i] = next;
+      }
+      return dirty;
+    };
   }

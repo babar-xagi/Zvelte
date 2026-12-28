@@ -1278,24 +1278,8 @@ impl<'a> JsCodegen<'a> {
             }
         }
 
-        emit_str!(self, &mut sb, None, "  };\n\n  function __recompute_derived() {\n");
-        for der in &comp.derived {
-            let formatted = self.format_expr_cow(&der.expression, None);
-            let map = Some((self.src_idx, der.line.saturating_sub(1)));
-            sb.push_str("    state.");
-            sb.push_str(&der.name);
-            sb.push_str(" = ");
-            sb.push_str(&formatted);
-            sb.push_str(";\n");
-            if self.maps {
-                let nl = if formatted.as_bytes().contains(&b'\n') {
-                    1 + formatted.as_bytes().iter().filter(|&&b| b == b'\n').count()
-                } else {
-                    1
-                };
-                self.line_mappings.resize(self.line_mappings.len() + nl, map);
-            }
-        }
+        emit_str!(self, &mut sb, None, "  };\n");
+        self.emit_derived(&mut sb);
         emit_str!(
             self,
             &mut sb,
@@ -1901,8 +1885,44 @@ impl<'a> JsCodegen<'a> {
             || Self::has_keyed(&n.consequent) || Self::has_keyed(&n.alternate))
     }
 
+    fn emit_derived(&mut self, mut sb: &mut String) {
+        let python = self.component.scripts.iter().any(|s| s.compiled_python);
+        let mut assignments = Vec::with_capacity(self.component.derived.len());
+        for (i, der) in self.component.derived.iter().enumerate() {
+            let value = self.format_expr_cow(&der.expression, None);
+            let guard = python
+                .then(|| super::dependencies::derived_guard(&value))
+                .flatten();
+            if let Some(ref watch) = guard {
+                emit_js!(
+                    self,
+                    &mut sb,
+                    Some(der.line),
+                    "    const __dirty{i} = {watch};\n"
+                );
+            }
+            assignments.push((der, value, guard.is_some()));
+        }
+        emit_str!(self, &mut sb, None, "  function __recompute_derived() {\n");
+        for (i, (der, value, guard)) in assignments.into_iter().enumerate() {
+            let check = if guard {
+                format!("if (__dirty{i}()) ")
+            } else {
+                String::new()
+            };
+            emit_js!(
+                self,
+                &mut sb,
+                Some(der.line),
+                "    {check}state.{} = {value};\n",
+                der.name
+            );
+        }
+    }
+
     fn dependency_argument(&self, expr: &str) -> Cow<'static, str> {
-        let python = expr.contains("__py_") && self.component.scripts.iter().any(|s| s.compiled_python);
+        let python =
+            expr.contains("__py_") && self.component.scripts.iter().any(|s| s.compiled_python);
         super::dependencies::argument(expr, python)
     }
 
@@ -1945,6 +1965,95 @@ impl<'a> JsCodegen<'a> {
         emit_js!(self, sb, Some(node.line),
             "      return function(__next_item, __next_index) {{ {item} = __next_item; {idx} = __next_index; }};\n    }}, __rt, {local}, {indexed}, {identity});\n");
         host
+    }
+
+    // Compact a sequence of homogeneous arithmetic leaves. Keep DOM structure,
+    // including separators, and never cross an event, slot or other binding.
+    fn emit_series(&self, sb: &mut String, nodes: &[Node], parent: &str) -> usize {
+        if self.maps || nodes.len() < 4 {
+            return 0;
+        }
+        let first = &nodes[0];
+        let tag = &first.tag;
+        if !tag.bytes().next().is_some_and(|b| b.is_ascii_lowercase())
+            || tag.contains('-')
+            || self.component_map.is_some_and(|m| m.contains_key(tag))
+        {
+            return 0;
+        }
+        let gap = &nodes[1];
+        let spaced = gap.node_type == NodeType::Text;
+        if spaced && (gap.hot_text_id.is_some() || !gap.content.trim().is_empty()) {
+            return 0;
+        }
+        let python = self.component.scripts.iter().any(|s| s.compiled_python);
+        let mut constants = Vec::new();
+        let mut pattern = None;
+        let mut end = 0;
+        let step = if spaced { 2 } else { 1 };
+        for i in (0..nodes.len()).step_by(step) {
+            let el = &nodes[i];
+            if spaced && i > 0 {
+                let sep = &nodes[i - 1];
+                if sep.node_type != NodeType::Text
+                    || sep.content != gap.content
+                    || sep.hot_text_id.is_some()
+                {
+                    break;
+                }
+            }
+            if el.node_type != NodeType::Element
+                || el.tag != *tag
+                || !el.attributes.is_empty()
+                || !el.events.is_empty()
+                || !el.bindings.is_empty()
+                || !el.actions.is_empty()
+                || !el.transitions.is_empty()
+                || el.children.len() != 1
+                || el.children[0].node_type != NodeType::DynamicText
+            {
+                break;
+            }
+            let expr = self.format_expr_cow(&el.children[0].content, None);
+            let Some((key, op, n)) = super::dependencies::arithmetic(&expr, python) else {
+                break;
+            };
+            if let Some((ref name, operator)) = pattern {
+                if name != key || operator != op {
+                    break;
+                }
+            } else {
+                pattern = Some((key.to_owned(), op));
+            }
+            constants.push(n);
+            end = i + 1;
+        }
+        if constants.len() < 4 {
+            return 0;
+        }
+        let (key, op) = pattern.unwrap();
+        let scope = self.scope_attr.as_deref().unwrap_or("");
+        let sep = if spaced {
+            serde_json::to_string(&gap.content).unwrap()
+        } else {
+            "null".into()
+        };
+        let stride = i64::from(constants[1]) - i64::from(constants[0]);
+        let values = if constants.len() >= 24
+            && constants
+                .windows(2)
+                .all(|p| i64::from(p[1]) - i64::from(p[0]) == stride)
+        {
+            format!(
+                "Array.from({{length:{}}},(_,i)=>{}+i*({stride}))",
+                constants.len(),
+                constants[0]
+            )
+        } else {
+            serde_json::to_string(&constants).unwrap()
+        };
+        writeln!(sb, "    __series({parent}, \"{tag}\", \"{scope}\", {sep}, state, subscribe, \"{key}\", {op}, {values});").unwrap();
+        end
     }
 
     fn emit_node(&mut self, sb: &mut String, node: &'a Node, parent: &str) -> StackVar {
@@ -2177,7 +2286,15 @@ impl<'a> JsCodegen<'a> {
                 }
 
                 // Children
-                for child in &node.children {
+                let mut cursor = 0;
+                while cursor < node.children.len() {
+                    let used = self.emit_series(sb, &node.children[cursor..], &el_var);
+                    if used != 0 {
+                        cursor += used;
+                        continue;
+                    }
+                    let child = &node.children[cursor];
+                    cursor += 1;
                     // A plain element with a scalar text binding needs no
                     // persistent local names or repeated DOM setup code.
                     if child.node_type == NodeType::Text && child.hot_text_id.is_none() {
@@ -2849,6 +2966,20 @@ impl<'a> JsCodegen<'a> {
         parent: &str,
     ) -> StackVar {
         let inst_var = self.next_var("comp");
+        if !self.maps && node.children.is_empty() && node.bindings.is_empty() && node.attributes.len()==1 {
+            let attr = &node.attributes[0];
+            if attr.name != "slot" && attr.name != "__proto__" {
+                if let Some(expr) = attr.value.strip_prefix('{').and_then(|s|s.strip_suffix('}')) {
+                    let value = self.format_expr_cow(expr, None);
+                    let prop = Self::escape_js_string(&attr.name);
+                    let dep = self.dependency_argument(&value);
+                    writeln!(sb,"    const {inst_var}=__comp_{comp_id}({{\"{prop}\":{value}}},{{}},{{}},{parent});").unwrap();
+                    writeln!(sb,"    __on_scope_cleanup({inst_var}.destroy);").unwrap();
+                    writeln!(sb,"    subscribe(()=>{inst_var}.setProp(\"{prop}\",{value}){dep});").unwrap();
+                    return inst_var.with_suffix(".el");
+                }
+            }
+        }
         let props_var = self.next_var("props");
         let slots_var = self.next_var("slots");
         let binds_var = self.next_var("binds");
@@ -2989,6 +3120,61 @@ impl<'a> JsCodegen<'a> {
         inst_var.with_suffix(".el")
     }
 
+    // Display-only children have no local scripts, lifecycle or output bindings.
+    // Keep the same per-instance runtime and prop semantics, sharing the setup.
+    fn display_nodes(&self, nodes: &[Node]) -> bool {
+        nodes.iter().all(|node| match node.node_type {
+            NodeType::Text => true,
+            NodeType::DynamicText => !self
+                .dependency_argument(&self.format_expr_cow(&node.content, None))
+                .is_empty(),
+            NodeType::Element => {
+                node.tag
+                    .as_bytes()
+                    .first()
+                    .is_some_and(u8::is_ascii_lowercase)
+                    && node.events.is_empty()
+                    && node.actions.is_empty()
+                    && node.transitions.is_empty()
+                    && node.bindings.is_empty()
+                    && node.attributes.iter().all(|a| !a.value.starts_with('{'))
+                    && self.display_nodes(&node.children)
+            }
+            _ => false,
+        })
+    }
+
+    fn emit_view(&mut self, sb: &mut String, id: usize) -> bool {
+        let comp = self.component;
+        let [prop] = comp.props.as_slice() else {
+            return false;
+        };
+        if self.maps
+            || !comp.imports.is_empty()
+            || !comp.states.is_empty()
+            || !comp.derived.is_empty()
+            || !comp.effects.is_empty()
+            || !comp
+                .scripts
+                .iter()
+                .all(|s| s.compiled_python && s.code.trim().is_empty())
+            || !self.display_nodes(&comp.root_nodes)
+        {
+            return false;
+        }
+        let fallback = prop.default_value.as_deref().unwrap_or("undefined");
+        if fallback != "undefined" && serde_json::from_str::<serde_json::Value>(fallback).is_err() {
+            return false;
+        }
+        writeln!(sb, "  function __comp_{id}(p,s,b,r) {{ return __view(r,p,b,\"{}\",{fallback},(__comp_root,state,subscribe,__on_scope_cleanup)=>{{", prop.name).unwrap();
+        for node in &comp.root_nodes {
+            let var = self.emit_node(sb, node, "__comp_root");
+            writeln!(sb, "    __put(__comp_root,{var});").unwrap();
+        }
+        sb.push_str("  }); }\n");
+        true
+    }
+
     fn emit_child_component_factory(
         &mut self,
         comp_id: usize,
@@ -3000,6 +3186,7 @@ impl<'a> JsCodegen<'a> {
         self.src_idx = src_idx;
         self.scope_attr = scope_attr;
         self.has_slots_context = true;
+        if self.emit_view(sb, comp_id) {return;}
         if self.maps { self.line_mappings.reserve(128); }
 
         emit_js!(
@@ -3044,23 +3231,8 @@ impl<'a> JsCodegen<'a> {
             }
         }
 
-        emit_str!(
-            self,
-            &mut sb,
-            None,
-            "    };\n\n    function __recompute_derived() {\n"
-        );
-        for der in &comp.derived {
-            let formatted = self.format_expr_cow(&der.expression, None);
-            emit_js!(
-                self,
-                &mut sb,
-                Some(der.line),
-                "      state.{} = {};\n",
-                der.name,
-                formatted
-            );
-        }
+        emit_str!(self, &mut sb, None, "    };\n");
+        self.emit_derived(sb);
         emit_str!(
             self,
             &mut sb,

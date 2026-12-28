@@ -43,3 +43,10 @@
     };
     return rt;
   }
+  function __view(parent, props, bindings, key, fallback, render) {
+    const state = { [key]: bindings[key] ? bindings[key].get() :
+      props[key] === undefined ? fallback : props[key] };
+    const rt = __child(parent, state, () => {}, bindings);
+    render(rt.el, state, rt.subscribe, rt.cleanup);
+    return rt;
+  }

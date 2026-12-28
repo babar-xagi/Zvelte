@@ -14,7 +14,11 @@ try {
   for (const maps of [false,true]) {
     const dir=mkdtempSync(tmpdir()+'/zvelte-hot-');
     const write=(file,source)=>writeFileSync(dir+'/'+file,source);
-    const root=`<script lang="py">
+    const backend = maps ? `<script context="server">
+def read_status():
+    return "private v1"
+</script>` : '';
+    const root=`${backend}<script lang="py">
 Label = component("./Label.zvelte")
 count = 0
 next = 2
@@ -47,6 +51,11 @@ def both():
       const url=logs.match(/http:\/\/127\.0\.0\.1:\d+\//)?.[0];
       assert(url, logs);
       await page.goto(url);
+      if (maps) {
+        assert.equal(await page.evaluate(()=>window.read_status()),'private v1');
+        const module=await (await fetch(url+'__zvelte_handlers.js?v=1')).text();
+        assert(module.includes('function increment(') && !module.includes('private v1'));
+      }
       const reads=await page.evaluate(()=>{
         const target=document.querySelector('main > span');
         const proto=CharacterData.prototype;
@@ -88,13 +97,31 @@ def both():
       await page.click('#inc');
       assert.equal(await page.textContent('output'),'2');
       await pause(100);
-      write('app.zvelte',root.replace('count += 1','count += 3'));
-      await page.waitForFunction(()=>document.querySelector('output')?.textContent==='0');
+      await page.focus('input');
+      await page.evaluate(()=>window.btn=document.querySelector('#inc'));
+      const ready=page.waitForRequest(r=>r.url().endsWith('/__zvelte_reload?v=4'));
+      const moduleLoaded=page.waitForResponse(r=>r.url().includes('__zvelte_handlers.js?') && r.ok());
+      const edited=root.replace('count += 1','count += 3');
+      write('app.zvelte',edited);
+      await Promise.all([moduleLoaded,ready]);
+      assert.equal(await page.textContent('output'),'2');
+      assert(await page.evaluate(()=>window.btn===document.querySelector('#inc') && window.saved===document.activeElement));
       await page.click('#inc');
-      assert.equal(await page.textContent('output'),'3');
+      assert.equal(await page.textContent('output'),'5');
+      write('app.zvelte',edited.replace('count = 0','count = 7'));
+      await page.waitForFunction(()=>document.querySelector('output')?.textContent==='7');
+      assert(await page.evaluate(()=>!window.btn));
+      await page.click('#inc');
+      assert.equal(await page.textContent('output'),'10');
       assert.equal(await page.locator('b').first().textContent(),'after');
+      if (maps) {
+        const reloaded=page.waitForEvent('load');
+        write('app.zvelte',edited.replace('count = 0','count = 7').replace('private v1','private v2'));
+        await reloaded;
+        assert.equal(await page.evaluate(()=>window.read_status()),'private v2');
+      }
       assert.deepEqual(errors,[]);
-      console.log('Passed multi-key update, child text, CSS, focus, state and script reload', {maps});
+      console.log('Passed multi-key update, child text, CSS, focus, script replacement and incompatible state reload', {maps});
     } catch(e) { console.error(logs,errors); throw e; }
     finally {
       await page.close();

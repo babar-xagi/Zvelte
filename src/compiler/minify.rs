@@ -312,7 +312,7 @@ fn prune_dead_runtime_helpers<'a>(
         "__safeUrl",
         "__sanitizeHtml",
         "__zvelte_transition",
-        "__leaf", "__attr", "__reset",
+        "__leaf", "__attr", "__reset", "__series", "__view", "__watch",
     ];
 
     let mut dead_fns: Vec<String> = Vec::new();

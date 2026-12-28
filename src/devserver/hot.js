@@ -1,5 +1,38 @@
 (function(version, values) {
-  const nodes = new Map();
+  const nodes = new Map(), instances = new Map();
+  let factories = [], installed;
+  window.__zvelteInstall = (generation, modules) => {
+    installed = generation;
+    factories = modules;
+  };
+  window.__zvelteBind = (id, state, update, dispose) => {
+    const handlers = factories[id](state, update);
+    const refresh = () => {
+      Object.assign(handlers, factories[id](state, update));
+      update();
+    };
+    let group = instances.get(id);
+    if (!group) instances.set(id, group = new Set());
+    group.add(refresh);
+    dispose(() => group.delete(refresh));
+    return handlers;
+  };
+  async function loadModules(next) {
+    const script = document.createElement("script");
+    try {
+      await new Promise((ok, fail) => {
+        script.onload = ok;
+        script.onerror = fail;
+        script.src = "/__zvelte_handlers.js?v=" + next.version;
+        document.head.appendChild(script);
+      });
+      if (installed !== next.version) throw Error("stale hot module");
+      for (const id of next.modules) {
+        const group = instances.get(id);
+        if (group) for (const refresh of [...group]) refresh();
+      }
+    } finally { script.remove(); }
+  }
   window.__zvelteText = function(id, dispose) {
     const node = document.createTextNode(values[id]);
     let group = nodes.get(id);
@@ -17,12 +50,13 @@
   let updates;
   function connect() {
     updates = new EventSource("/__zvelte_reload?v=" + version);
-    updates.onmessage = event => {
+    updates.onmessage = async event => {
       updates.close();
       if (event.data === "reload") return location.reload();
       try {
         const next = JSON.parse(event.data);
         if (next.version !== version + 1) return location.reload();
+        if (next.modules) await loadModules(next);
         for (const [id, value] of next.text) {
           values[id] = value;
           const group = nodes.get(id);
@@ -42,7 +76,7 @@
       } catch (_) { location.reload(); }
     };
   }
-  connect();
+  addEventListener("DOMContentLoaded", connect, {once:true});
   addEventListener("pagehide", () => updates.close());
   addEventListener("pageshow", e => { if (e.persisted) connect(); });
 })

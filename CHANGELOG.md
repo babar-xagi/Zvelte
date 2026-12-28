@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [Unreleased]
+
+### ⚡ Rust frontend after 0.7.0
+
+- Compile repeated arithmetic elements into a shared loop and share prop setup for display-only children.
+- Watch nested fields, constant indexes and conditional expressions. Reuse derived results when the compiler proves their inputs are unchanged.
+- Replace compatible Python client function bodies while preserving state, focus and existing DOM nodes. Retain the worker when only client logic changes. Server edits, incompatible state, lifecycle hooks and unsupported components still use a full reload.
+
 ## [0.7.0] - 2026-12-28
 
 ### 📊 Local performance

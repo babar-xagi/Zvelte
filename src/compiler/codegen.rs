@@ -257,14 +257,19 @@ pub(crate) fn build_cached(
     let hot = cache.is_some() && config.dev.hot_reload && !config.build.ssr
         && config.routing.prerender.is_empty()
         && graph.components.iter().all(|c| c.component.scripts.iter()
-            .all(|s| s.context == ScriptContext::Client && s.lang == ScriptLang::Js));
+            .all(|s| (s.context == ScriptContext::Client && s.lang == ScriptLang::Js)
+                || (s.context == ScriptContext::Server && s.lang == ScriptLang::Python)));
+    let mut factories = Vec::new();
     let mut texts = Vec::new();
     if let Some(c) = cache.as_mut() {
         c.patch = None;
         if hot {
             super::incremental::extract(&mut graph, &mut texts);
+            factories = super::incremental::split_handlers(&mut graph);
             if c.reusable(config, &graph, &out_dir) {
-                return Ok(c.update_text(texts));
+                let result = c.update_text(texts);
+                c.set_handlers(factories);
+                return Ok(result);
             }
         }
         c.invalidate_artifacts();
@@ -503,6 +508,7 @@ pub(crate) fn build_cached(
     if let Some(c) = cache {
         if hot {
             c.commit(config, graph, texts, final_js, &final_html, &result);
+            c.set_handlers(factories);
         } else {
             c.reset();
         }

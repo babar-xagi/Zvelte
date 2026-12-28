@@ -462,8 +462,12 @@ impl DevServer {
                 if let Some(i) = content.find("<style>") {
                     content.insert_str(i + 6, " data-zvelte-dev");
                 }
-                if let Some(i) = content.rfind("</body>") {
-                    content.insert_str(i, &reload_script);
+                if let Some(i) = content.rfind("<script src=") {
+                    let mut boot = reload_script;
+                    if !self.cache.handlers.is_empty() {
+                        boot.push_str(&format!(r#"<script src="/__zvelte_handlers.js?v={}"></script>"#, self.build_version));
+                    }
+                    content.insert_str(i, &boot);
                 }
             }
             let bytes = content.as_bytes();
@@ -651,7 +655,14 @@ impl DevServer {
         let path = raw_path.split('?').next().unwrap_or("/");
         let dev_dir = self.project_dir.join(".zvelte/dev");
 
-        if self.hot_reload && path == "/__zvelte_reload" {
+        if self.hot_reload && path == "/__zvelte_handlers.js" {
+            let version = raw_path.split_once("?v=").and_then(|(_, v)| v.parse::<u64>().ok());
+            if version != Some(self.build_version) {
+                return stream.write_all(b"HTTP/1.1 409 Conflict\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").map_err(|e|e.to_string());
+            }
+            let body = format!("\"use strict\";window.__zvelteInstall({},[{}]);", self.build_version, self.cache.handlers.join(",\n"));
+            write!(stream,"HTTP/1.1 200 OK\r\nContent-Type: application/javascript; charset=utf-8\r\nCache-Control: no-store\r\nCross-Origin-Resource-Policy: same-origin\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",body.len()).map_err(|e|e.to_string())?;
+        } else if self.hot_reload && path == "/__zvelte_reload" {
             stream.set_write_timeout(Some(Duration::from_millis(100))).ok();
             stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n: ready\n\n")
                 .map_err(|e| e.to_string())?;
