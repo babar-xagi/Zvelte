@@ -1,5 +1,6 @@
 """Render the same results to a portable HTML document, CSV and Markdown."""
-from stats import collect, read
+from stats import collect, read, summarize
+from statistics import median
 from pathlib import Path
 from hashlib import sha256
 from html import escape as esc
@@ -14,7 +15,7 @@ labels=['Zvelte','Svelte']
 apps=['counter','list','grid','tree','tasks','routes']
 names=['Counter','Keyed list','300 bindings','50 children','Task list','4 routes · Kit']
 # Fail if a partial rerun left stale samples, unmatched pairs or a missing app.
-for name,rounds,fixtures in [('browser',10,apps),('memory',6,apps),('dev',8,['counter'])]:
+for name,rounds,fixtures in [('browser',10,apps),('memory',6,apps),('dev',8,['counter']),('script-edits',8,['counter']),('released-script-edits',8,['counter'])]:
     records=read(name)
     keys={(r['side'],r.get('app','counter'),r['round']) for r in records}
     assert len(keys)==len(records)==rounds*len(fixtures)*2
@@ -41,7 +42,7 @@ for key,row in sorted(m.items()):
     for side in sides:
         writer.writerow([row['task'],row['app'],row['unit'],side]+[row[side][k] for k in fields])
         count={'build_ms':10,'build_cpu_ms':10,'check_ms':4,'check_cpu_ms':4,'compile':30,
-               'html':8,'mounted':8,'edit':8,'raw':1,'gzip':1,'js_raw':1,'js_gzip':1,'rss':6,'rate':8,'latency':8,'tail':8}.get(row['task'],10)
+               'html':8,'mounted':8,'edit':8,'script':8,'released_script':8,'raw':1,'gzip':1,'js_raw':1,'js_gzip':1,'rss':6,'rate':8,'latency':8,'tail':8}.get(row['task'],10)
         assert row[side]['n']==count,(key,side,row[side]['n'])
 Path('data/summary.csv').write_text(csvfile.getvalue())
 def fmt(x):
@@ -71,30 +72,30 @@ def section(slug,label,title,lead):
     block(lead)
 def series(key,n=6):
     return [(label,key+'_'+app) for label,app in list(zip(names,apps))[:n]]
-def chart(title,sub,rows):
+def chart(title,sub,rows,*,data=m,tools=sides,names=labels):
     result='<figure><h3>'+esc(title)+'</h3><div class="subtitle">'+esc(sub)+'</div>'
     md.append('### '+title+'\n\n'+sub)
-    lines=['| Workload | Unit | Zvelte | Svelte | n each |','| --- | --- | ---: | ---: | ---: |']
-    top=max(m[key][s]['p90'] for _,key in rows for s in sides)
-    result+=f'<div class="axis">Shared scale &nbsp; 0 – {fmt(top)} {m[rows[0][1]]["unit"]}</div>'
+    lines=['| Workload | Unit | '+' | '.join(names)+' | n each |','| --- | --- |'+' ---: |'*(len(tools)+1)]
+    top=max(data[key][s]['p90'] for _,key in rows for s in tools)
+    result+=f'<div class="axis">Shared scale &nbsp; 0 – {fmt(top)} {data[rows[0][1]]["unit"]}</div>'
     for label,key in rows:
-        r=m[key]
+        r=data[key]
         unit=r['unit']
         n=r['zvelte']['n']
         cells=[]
         result+=f'<div class="entry"><div class="metric">{esc(label)}<small>{unit}</small></div>'
-        for i,s in enumerate(sides):
+        for i,s in enumerate(tools):
             a=r[s]
             lo,mid,hi=[a[f]*100/top if top else 0 for f in ('p10','median','p90')]
-            number=val(key,i)
-            spread=val(key,i,'p10')+' – '+val(key,i,'p90') if n>1 else number
+            number=fmt(a["median"])
+            spread=fmt(a['p10'])+' – '+fmt(a['p90']) if n>1 else number
             cells.append(f'{number} ({spread})' if n>1 else number)
-            tip=f"{label} · {labels[i]} · median {number} {unit} · n = {n} · min {fmt(a['low'])} · max {fmt(a['high'])}"
-            result+=f'''<div class="stat {s[0]}" title="{esc(tip)}"><span class="rowname">{labels[i]}</span>
+            tip=f"{label} · {names[i]} · median {number} {unit} · n = {n} · min {fmt(a['low'])} · max {fmt(a['high'])}"
+            result+=f'''<div class="stat {s[0]}" title="{esc(tip)}"><span class="rowname">{names[i]}</span>
               <span class="track" aria-hidden="true"><span class="fill" style="width:{mid:.5f}%"></span>
               <span class="whisk" style="left:{lo:.5f}%;width:{hi-lo:.5f}%"></span><span class="pin" style="left:{mid:.5f}%"></span></span>
               <output>{number}</output><span class="range">{spread}</span></div>'''
-        lines.append(f'| {label} | {unit} | {cells[0]} | {cells[1]} | {n} |')
+        lines.append(f'| {label} | {unit} | {" | ".join(cells)} | {n} |')
         result+='</div>'
     md.append('\n'.join(lines))
     return result+'</figure>'
@@ -117,7 +118,7 @@ def linechart(key):
 
 date=env['utc'][:10]
 zversion=env['zvelte'].split()[-1]
-versions=f"Zvelte Python frontend (Rust source · CLI {zversion} · base {env['git'][:7]} + local changes) · Svelte {v['svelte']} · Vite {v['vite']} · SvelteKit {v['@sveltejs/kit']}"
+versions=f"Zvelte Python frontend (Rust source · CLI {zversion} · after v0.7.0 · {env['git'][:7]}) · Svelte {v['svelte']} · Vite {v['vite']} · SvelteKit {v['@sveltejs/kit']}"
 build_wins=sum(m['build_ms_'+a]['zvelte']['median']<m['build_ms_'+a]['svelte']['median'] for a in apps)
 gzip_wins=sum(m['gzip_'+a]['zvelte']['median']<m['gzip_'+a]['svelte']['median'] for a in apps)
 def faster(metric):
@@ -171,14 +172,12 @@ md[-len(tasks)-1:]=['\n'.join(md[-len(tasks)-1:])]
 html.append('</figure>')
 note('The first nine rows measure event handling and DOM updates without forcing layout. The last seven include a layout read. The gap chart always uses medians. Use the detailed charts below for units and ranges. No single score is computed.')
 # The previous run also used Python components. Only compare matching inputs.
-base=Path('baseline/python')
+base=Path('baseline/v070')
 old_env=json.loads((base/'environment.json').read_text())
 assert old_env['fixture_sha256']==env['fixture_sha256'], 'Python baseline and current fixture sources differ'
 old_assets=json.loads((base/'assets.json').read_text())
 old_probe=json.loads((base/'grid-probe.json').read_text())
-old_dev=[x for x in json.loads((base/'dev.json').read_text()) if x['side']=='zvelte']
 old={(r['metric']+'_'+r['fixture'],r['side']):float(r['median']) for r in csv.DictReader((base/'summary.csv').read_text().splitlines())}
-new_dev=[x for x in read('dev') if x['side']=='zvelte']
 def difference(before,after):
     return f'{100*(after/before-1):+.1f}%' if before else '—'
 def script_chart(field,title):
@@ -200,11 +199,10 @@ def script_chart(field,title):
         md[-1]+=f'\n| {name} | {fmt(before)} | {fmt(now)} | {delta} | {fmt(other)} |'
     return result+'</figure>'
 
-section('changes','Rust changes','What changed since the last Python run?',
-        f"The [previous Python run](baseline/python/summary.csv) and this run used the same {len(fixtures)} source and configuration files, verified by SHA-256. The compiler now recognizes grouped arithmetic, shares child lifecycle code and patches compatible text and style edits in place.")
-prior_reads=old_probe[0]['unrelated']['dataReads']
-now_reads=read('grid-probe')[0]['unrelated']['dataReads']
-block(f"An unrelated click went from {prior_reads} grid text reads to {now_reads}. The edited counter kept its value in {sum(x['state']=='1' for x in new_dev)} of {len(new_dev)} sessions, compared with {sum(x['state']=='1' for x in old_dev)} of {len(old_dev)} before. Full page loads went from {sum(x['loads'] for x in old_dev)} to {sum(x['loads'] for x in new_dev)}.")
+section('changes','Rust changes','What changed after the 0.7.0 frontend?',
+        f"The [previous build](baseline/v070/summary.csv) used the same {len(fixtures)} inputs. Its 43 Rust and JavaScript source hashes match tag v0.7.0. It was measured before the version bump and reports CLI 0.6.0. The latest build uses post-release Rust source. The script-edit section also tests the actual PyPI wheel.")
+block(f"Changing all 300 grid cells took {fmt(old['change_grid','zvelte'])} µs previously and {val('change_grid')} µs now. The Svelte medians were {fmt(old['change_grid','svelte'])} and {val('change_grid',1)} µs. Unrelated clicks read {old_probe[0]['unrelated']['dataReads']} grid text values before and {read('grid-probe')[0]['unrelated']['dataReads']} now.")
+block('The Rust compiler now emits one loop for adjacent arithmetic elements with the same structure, keeps one text node per element and shares setup for simple display components. It can also skip work for unchanged nested fields and derived inputs. The [nested-state check](checks/dependencies.mjs) covers correctness outside the timing runs.')
 charts(script_chart('raw','Generated JavaScript'),script_chart('gzip','JavaScript after gzip'))
 raw_wins=sum(m['js_raw_'+a]['zvelte']['median'] < m['js_raw_'+a]['svelte']['median'] for a in apps)
 block(f"Zvelte shipped less raw JavaScript in {raw_wins} of 6 apps. The 50-child case used {val('js_raw_tree')} KiB for Zvelte and {val('js_raw_tree',1)} KiB for Svelte. After gzip the scripts occupied {val('js_gzip_tree')} KiB and {val('js_gzip_tree',1)} KiB respectively.")
@@ -217,27 +215,36 @@ table(['Median','Prior Zvelte','Zvelte','Zvelte Δ','Prior Svelte','Svelte'],his
 slower=[sum(m['build_ms_'+a][side]['median']>old['build_ms_'+a,side] for a in apps) for side in sides]
 block(f"Compared with the prior run, fresh-process build times increased on {slower[0]} of 6 apps for Zvelte and {slower[1]} of 6 for Svelte. The dev cache only lives inside the running Zvelte server. It cannot accelerate separate CLI launches.")
 note('A negative change means fewer bytes or less time. Runs took place separately, so timing changes can include machine noise. The Svelte rerun gives context for that variation. An improvement in one interaction does not predict another. The heading edit includes detection, compilation, delivery and DOM observation. It cannot isolate compiler time or predict the cost of a script edit.')
-block('Inspect the [prior environment](baseline/python/environment.json), [prior files](baseline/python/assets.json), [prior grid probe](baseline/python/grid-probe.json) and [prior edit sessions](baseline/python/dev.json).')
+block('Inspect the [prior environment](baseline/v070/environment.json), [prior files](baseline/v070/assets.json), [prior grid probe](baseline/v070/grid-probe.json) and [prior edit sessions](baseline/v070/dev.json).')
 
-mid=Path('baseline/intermediate')
-assert json.loads((mid/'environment.json').read_text())['fixture_sha256']==env['fixture_sha256']
-mid_metrics={(r['metric']+'_'+r['fixture'],r['side']):float(r['median']) for r in csv.DictReader((mid/'summary.csv').read_text().splitlines())}
-mid_probe=json.loads((mid/'grid-probe.json').read_text())[0]
-block('The [first optimization pass](baseline/intermediate/summary.csv) grouped scalar dependencies and introduced live updates. A separate multi-input test then exposed missed Python helper calls. The final pass recognizes selected pure Python helpers and caches the last rendered text. The table below keeps the intermediate run visible. Each cell shows Zvelte / Svelte. The runs are separate measurements with the same fixture inputs.')
-first_files=json.loads((mid/'assets.json').read_text())
-def sizes(inventory):
-    return {r['app']:sum(f['raw'] for f in r['files'] if f['path'].endswith('.js')) for r in inventory if r['side']=='zvelte'}
-first_sizes,final_sizes=sizes(first_files),sizes(read('assets'))
-bytes_added=[final_sizes[a]-first_sizes[a] for a in apps]
-if min(bytes_added)>0:
-    block(f"The final scripts added {min(bytes_added)} to {max(bytes_added)} bytes per app over the [first optimization pass](baseline/intermediate/assets.json). The size charts above compare the final scripts with the original Python build.")
-phases=[]
-for label,key in [('Save heading','edit_counter'),('Unrelated grid click','isolated_grid'),('Change 300 cells','change_grid'),('One counter click','change_counter'),('Change 50 props','change_tree'),('Reverse 1,000 rows','reverse_list')]:
-    phases.append([label+' · '+m[key]['unit'], *[' / '.join(fmt(source[key,s]) for s in sides) for source in (old,mid_metrics)], val(key)+' / '+val(key,1)])
-table(['Zvelte / Svelte','Original','First pass','Final'],phases)
-probe_final=read('grid-probe')[0]
-block(f"On an increment of all 300 cells, the Zvelte text getter count was {old_probe[0]['changed']['dataReads']} originally, {mid_probe['changed']['dataReads']} after the [first pass](baseline/intermediate/grid-probe.json), and {probe_final['changed']['dataReads']} in the final [DOM probe](data/grid-probe.json). Actual mutations were {probe_final['changed']['mutations']} in the final run. These counts describe DOM operations independently of timing variation.")
-
+# Optional matched control. Ignore archived observations for different built files.
+comparison=Path('data/release-comparison.json')
+if comparison.is_file():
+    control=read('release-comparison')
+    matched=[r for r in read('assets') if r['app'] in ('grid','tree')]
+    if control['assets']==matched and control['version']==meta['version']:
+        samples=control['results']
+        assert len(samples)==72
+        block('Direct release check · In a separate run we rotated the PyPI wheel, Rust checkout and Svelte through all six execution orders twice. All three used the same Chromium process with fresh contexts. The wheel generated byte-identical grid and child files to the archived baseline. Values below are µs per click, with p10–p90 in parentheses.')
+        rows=[]
+        controls={}
+        tools=["wheel",*sides]
+        for app,task,label in [('grid','change','Change all 300 cells'),('grid','isolated','Unrelated grid click'),('tree','change','Change 50 props')]:
+            values=[]
+            for side in tools:
+                group=[r for r in samples if r['side']==side and r['app']==app]
+                assert [r['round'] for r in group]==list(range(12))
+                assert sorted(r['order'] for r in group)==[0]*4+[1]*4+[2]*4
+                assert all(len(r['metrics'][task])==5 for r in group)
+                values.append(summarize([median(r['metrics'][task])*1000 for r in group]))
+            key=task+'_'+app
+            controls[key]=dict(zip(tools,values),unit='µs')
+            wins=sum(b<a for a,b in zip(values[0]['values'],values[1]['values']))
+            rows.append((f"{label} · source beat wheel {wins}/12",key))
+        html.append(chart('Direct comparison with PyPI 0.7.0','12 fresh contexts per tool and app · synthetic clicks',rows,
+                          data=controls,tools=tools,names=['Wheel','Zvelte','Svelte']))
+        note('These [72 observations](data/release-comparison.json) are separate from the main charts and CSV. Each count shows how often the Rust checkout took less time than the wheel. The timings include synthetic clicks and DOM work without forced layout or paint.')
+block('For older experiments, see the [original Python baseline](baseline/python/summary.csv) and [intermediate run](baseline/intermediate/summary.csv). Neither is pooled with the current samples.')
 section('tasks','Task list','What does editing a task cost?',
         'Both forms trim input, reject blanks and keep a live remaining count. Each cycle adds 100 records to one existing task, toggles the new records, reverses all 101 and deletes the additions. Both sides retained the same row elements through the reorder.')
 charts(chart('Form and row actions','Microseconds per operation · 3 cycles per page · 10 pages per side',[
@@ -284,8 +291,8 @@ block(f"Changing all 300 cells took {val('change_grid')} µs per click for Zvelt
 grid=m['change_grid']
 if max(grid[s]['p10'] for s in sides) <= min(grid[s]['p90'] for s in sides):
     note('The middle 80% of full-grid timings overlap. The medians alone do not establish a consistent advantage.')
-if (mid_metrics['change_grid','zvelte']<mid_metrics['change_grid','svelte']) != (faster('change_grid')=='Zvelte'):
-    block('The lower median switched sides between the first optimization pass and the final run. Svelte timings changed too. The DOM probe can verify fewer reads, but these runs cannot isolate the effect of that change on end-to-end timing.')
+if (old['change_grid','zvelte']<old['change_grid','svelte']) != (faster('change_grid')=='Zvelte'):
+    block('The lower median switched sides between the previous build and the current run. Svelte timings changed too. Treat changes in rank cautiously.')
 section('lists','Lists','Did the same 1,000 rows survive?',
         'Both templates use unique integer keys. The harness verifies the visible text and ID of every row after each step, then compares actual DOM objects. The results below include synchronous layout. They do not include screen presentation.')
 charts(chart('Make and clear rows','10 contexts · median of 3 cycles per context',[
@@ -314,9 +321,26 @@ sessions=[[r for r in read('dev') if r['side']==s] for s in sides]
 table(['After editing','Zvelte','Svelte + Vite'],[
  ['Full page loads']+[str(sum(x['loads'] for x in rs))+' in 8 edits' for rs in sessions],
  ['Counter still at 1']+[str(sum(x['state']=='1' for x in rs))+' of 8' for rs in sessions]])
-block('Rust Zvelte reuses parsed components when their source matches. This client-only heading edit can reuse generated JS with source maps disabled. EventSource sends the changed text to mounted nodes. Compatible CSS edits can also patch in place. Script and structural changes still reload the page. Vite uses its own HMR channel. The state result applies only to this edit. The 5 ms HTTP probe interval limits startup precision.')
+block('Rust Zvelte reuses parsed components when their source matches. This client-only heading edit can reuse generated JS with source maps disabled. EventSource sends the changed text to mounted nodes. Compatible CSS edits can also patch in place. The separate script test checks function replacement. Structural changes still reload the page. Vite uses its own HMR channel. The state result applies only to this edit. The 5 ms HTTP probe interval limits startup precision.')
 block(f"On this heading, the Zvelte median went from {fmt(old['edit_counter','zvelte'])} ms to {val('edit_counter')} ms. The Svelte median went from {fmt(old['edit_counter','svelte'])} ms to {val('edit_counter',1)} ms. Both counters live in the edited component. Other component boundaries can yield different state retention.")
 block('Two separate, untimed checks cover [state and focus after text and style edits](checks/hot.mjs) and [cache reuse when one of 51 components changes](checks/incremental.mjs). The latter compares artifact modification times, node identity and recovery after a parse error.')
+section('script-hmr','Script HMR','Does the new handler keep the old state?',
+        'In a separate counter, the step function controls both the visible step and the click handler. After one click we changed its return value from 1 to 3. The timer ends when the new step appears. A second click must add exactly three. Each side ran eight sessions after a discarded pair.')
+charts(chart('Save to visible change','Current source versus Svelte · separate sets of 8 sessions',[
+        ('Text edit · heading','edit_counter'),('Script edit · step function','script_counter')]),
+       chart('Script edit across runs','Each row compares the two tools within one run · milliseconds',[
+        ('Prior pair · PyPI 0.7.0 and Svelte','released_script_counter'),('Latest pair · source and Svelte','script_counter')]))
+edit_rows=[]
+for condition,source in [('PyPI 0.7.0','released-script-edits'),('Current source','script-edits')]:
+    for side in sides:
+        group=[r for r in read(source) if r['side']==side]
+        assert all(int(r['state'])+3 == int(r['after']) for r in group)
+        edit_rows.append([condition if side=='zvelte' else 'Svelte · '+('earlier pair' if source.startswith('released') else 'latest pair'),
+            str(sum(r['loads'] for r in group)),str(sum(r['state']=='1' for r in group))+' / 8',
+            str(sum(r['kept'] for r in group))+' / 8','8 / 8'])
+table(['Script edit','Page loads','Count kept','Same button','Correct next click'],edit_rows)
+block(f"The installed Zvelte wheel took {val('released_script_counter')} ms. The post-release Rust build took {val('script_counter')} ms. Svelte measured {val('released_script_counter',1)} ms and {val('script_counter',1)} ms in the corresponding pairs. Inspect [wheel samples](data/released-script-edits.json) and [source samples](data/script-edits.json).")
+note('The new dev server replaces compatible Python function bodies through a versioned script. This test keeps the state declaration, handler signature and template fixed. State schema, lifecycle, SSR or backend changes can still reload the page. An independent test covers focus, form values and worker replacement.')
 section('api','Separate API test','Development HTTP, measured separately',
         'A Python client sent the same JSON and checked the sum of 128 integers on every response. Zvelte used its Python worker. SvelteKit used a JavaScript server route. The client opened a fresh local connection per POST. These results apply to the development stacks.')
 charts(chart('Response time','8 batches × 100 requests per condition · lower is faster',[
@@ -333,7 +357,7 @@ table(['Single-file probe','Zvelte check','svelte-check'],[[z['label'],z['status
 probe=next(r for r in diagnostics if r['label']=='Unknown template variable' and r['side']=='svelte')
 block('Accepted means the process exited successfully without a reported warning. The invalid assignment used Python syntax in Zvelte and JavaScript syntax in Svelte. With JS diagnostics enabled, the separate [checkJs probe](data/check-js.log) shows how Svelte diagnostics depend on configuration.')
 section('fit','Scope','What does the comparison cover?',
-        'The local Rust source includes a Python frontend compiler that is absent from the published Zvelte 0.6.0 wheel. All six Zvelte components use Python syntax, including the 50 child files. The Svelte side uses the official npm compiler and Vite plugin.')
+        'The Python frontend shipped in version 0.7.0. These results use newer compiler and development server changes from the Rust checkout. All six Zvelte apps use Python syntax, including the 50 child files in the component tree. The Svelte side uses the official npm compiler and Vite plugin.')
 block(f"Adding a task took {val('add_tasks')} µs in Zvelte and {val('add_tasks',1)} µs in Svelte. The unrelated grid counter took {val('isolated_grid')} µs and {val('isolated_grid',1)} µs respectively. These gaps are fractions of a millisecond. The difference on a large list reversal was {fmt(abs(m['reverse_list']['zvelte']['median']-m['reverse_list']['svelte']['median']))} ms including layout. Choose the workload closest to your app.")
 table(['Area','Zvelte Python frontend','Official Svelte'],[
     ['Source','Python subset, templates and scoped CSS','Svelte 5 runes, JavaScript, templates and scoped CSS'],
@@ -346,7 +370,7 @@ section('methods','Methods','Scope and reproducibility',
         f"{env['os']} · {env['kernel']} · {env['cpu']} · {env['cpus']} logical CPUs · {env['ram_kib']/1048576:.1f} GiB visible memory.")
 block(f"{versions}. Plugin {v['@sveltejs/vite-plugin-svelte']}, adapter-static {v['@sveltejs/adapter-static']}, svelte-check {v['svelte-check']}, TypeScript {v['typescript']}, Node {env['node']}, npm {env['npm']}, {env['rust']}, Python {env['python']}, Playwright {v['playwright']} and Chromium {meta['version']}.")
 block('Each paired CLI and browser round alternated the first tool. Tests used fresh processes or browser contexts after warm-ups. Median and p10–p90 describe observed samples. The ranges are descriptive and small differences can be noise. Sizes use binary units. All builds used minification, hashing and no source maps.')
-block('This is one WSL laptop and one browser. Mobile performance, production HTTP capacity, long-running memory behavior, real network conditions, full accessibility, security and ecosystem quality cannot be inferred from these results. The development endpoint compares entire stacks. It cannot rank Python against JavaScript.')
+block('Another compilation was observed on the WSL host during part of the main run. CPU contention and changing clock speeds can affect either side. This is one WSL laptop and one browser. Mobile performance, production HTTP capacity, long-running memory behavior, real network conditions, full accessibility, security and ecosystem quality cannot be inferred from these results. The development endpoint compares entire stacks. It cannot rank Python against JavaScript.')
 block('See [source and binary hashes](data/environment.json) and [Chromium version](data/browser-meta.json). Open the [measurement protocol](METHOD.md), [reproduction guide](README.md), [fixture generator](fixtures.mjs) or [CSV summary](data/summary.csv). Raw data includes [process records](data/process.json), [compiler batches](data/warm.json), [memory](data/memory.json), [assets](data/assets.json), [browser samples](data/browser.json), [development edits](data/dev.json), [HTTP requests](data/rpc.json) and [diagnostics](data/diagnostics.json).')
 block('For implementation context see the [Zvelte DOM generator](../src/compiler/js_codegen.rs), [dev server](../src/devserver/server.rs), [project roadmap](../ROADMAP.md), [Svelte compiler API](https://svelte.dev/docs/svelte/svelte-compiler), [hydration API](https://svelte.dev/docs/svelte/imperative-component-api), [Svelte checker](https://svelte.dev/docs/cli/sv-check) and [static adapter](https://svelte.dev/docs/kit/adapter-static). All timings come from local runs.')
 html.append('</section>')
@@ -362,7 +386,7 @@ page=f'''<!doctype html>
 <a href="#methods">{date} &nbsp; · &nbsp; Methods ↓</a></div></div>
 <header><div class="zone"><div><span class="badge">6 matched apps &nbsp; / &nbsp; Chromium &nbsp; / &nbsp; WSL2</span>
 <h1>Zvelte Python <em>vs</em> Svelte</h1><p>{lead}</p></div>
-<div class="machine"><strong>Rust source · unreleased frontend</strong><br>Svelte {v['svelte']} · Vite {v['vite']}<br>SvelteKit {v['@sveltejs/kit']} · Node {env['node']}<br>{env['os']}<br>Chromium {meta['version'].split('.')[0]} · Headless</div></div>
+<div class="machine"><strong>Rust source · after v0.7.0</strong><br>Svelte {v['svelte']} · Vite {v['vite']}<br>SvelteKit {v['@sveltejs/kit']} · Node {env['node']}<br>{env['os']}<br>Chromium {meta['version'].split('.')[0]} · Headless</div></div>
 <div class="hero">{cards}</div><nav>{links}</nav></header>
 <div class="toolbar"><div class="tools"><div class="legend"><span class="z">Zvelte Python</span><span class="s">Svelte · Kit where marked</span></div>
 <div class="actions"><div class="switch" role="group" aria-label="Bar chart statistics"><button id="median" aria-pressed="true">Median</button><button id="spread" aria-pressed="false">P10 – P90</button></div><button id="download">↓ Save CSV</button></div></div></div>

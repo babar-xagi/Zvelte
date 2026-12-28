@@ -49,7 +49,9 @@ The [server](../src/devserver/server.rs) uses socket readiness on Linux, buffers
 
 The Rust dev server keeps a [per-server cache](../src/compiler/incremental.rs). It resolves imports and validates the graph on each rebuild. Identical source at the same canonical path reuses the parsed component, including Python lowering. A text-only edit can reuse the generated bundle when the normalized graph, configuration and output paths match, source maps are off and no external CSS tool is selected. Source maps embed source text and require regeneration. CLI builds start fresh.
 
-Client-only development components receive static text IDs. The [dev browser client](../src/devserver/hot.js) associates each ID with the live nodes, including repeated child instances. Scope cleanup removes retired nodes. The server sends changed literals and compatible CSS through EventSource. Text is assigned through DOM APIs. An edit affecting the generated JavaScript, style scoping or configuration triggers a full reload. SSR, prerendered routes, server and native modules use the reload path. A missed generation or missing EventSource also falls back to a reload. Production bundles have no hot-update client.
+Development components can receive static text IDs. The [dev browser client](../src/devserver/hot.js) associates each ID with its live nodes, including repeated child instances. Scope cleanup removes retired nodes. EventSource delivers changed literals and compatible styles. Text is assigned through DOM APIs.
+
+After 0.7.0 the Rust dev server can separate compiled Python functions from the rest of a component. A stable wrapper delegates to the current functions. On an edit the browser loads the versioned handler script, replaces functions for affected instances and refreshes their bindings against the existing state. The server compares the ordered backend scripts before reusing the worker. Incompatible code, configuration changes, SSR, missed versions and missing EventSource can trigger a full reload. Production bundles have no hot-update client.
 
 ## 🔐 Publishing boundaries
 

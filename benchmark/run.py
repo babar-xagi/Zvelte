@@ -53,7 +53,7 @@ env['source_sha256']={str(p.relative_to('..')):sha256(p.read_bytes()).hexdigest(
 env['fixture_sha256']={str(p.relative_to(work)):sha256(p.read_bytes()).hexdigest()
     for side in sides for app in apps for p in sorted((work/side/app).rglob('*'))
     if p.is_file() and not set(p.relative_to(work).parts)&{'dist','.svelte-kit','.zvelte','node_modules'}}
-env['frontend']='Rust source build, lang=py (unreleased)'
+env['frontend']='Rust source build after v0.7.0, lang=py'
 env['modified']=output('git','status','--short','-uall','--','../src','../Cargo.toml','../Cargo.lock')
 save('environment.json',env)
 save('fixtures.json',{path:(work/path).read_text() for path in env['fixture_sha256']})

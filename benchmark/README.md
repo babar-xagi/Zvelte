@@ -1,8 +1,8 @@
 # 📊 Zvelte Python frontend vs official Svelte
 
-[Implementation notes](#implementation-notes) · [Previous Python run](baseline/python/summary.csv) · [Older JS run](baseline/summary.csv) · [Browser checks](checks/runtime.mjs)
+[Implementation notes](#implementation-notes) · [0.7.0 baseline](baseline/v070/summary.csv) · [Older JS run](baseline/summary.csv) · [Browser checks](checks/runtime.mjs)
 
-This run uses the pre-release source of the 0.7.0 [Rust Python frontend](../docs/PYTHON_FRONTEND.md) and the pinned official Svelte compiler. All six Zvelte fixtures use Python scripts. Only the development API appendix starts a Python worker. The change section includes the original Python run, the first optimization pass and the final run using the same fixture inputs. The older JavaScript baseline is separate.
+This run compares Rust source [47d8cfc](https://github.com/babar-xagi/Zvelte/commit/47d8cfc) after 0.7.0 with official Svelte 5.61.0. All six Zvelte fixtures use [Python frontend scripts](../docs/PYTHON_FRONTEND.md). Only the development API appendix starts a Python worker. The before-and-after charts use the same fixtures from the previous run. A separate script edit compares the published wheel and newer source against Svelte.
 
 Open **[index.html](index.html)** directly in a browser. It is a self-contained report with inline [CSS](report.css), paired charts, sample ranges and an offline CSV download. [REPORT.md](REPORT.md) has the same measurements in Markdown. [METHOD.md](METHOD.md) documents the workloads and limitations.
 
@@ -38,16 +38,18 @@ The local launcher checks `.browsers/` and `.libs/usr/lib/x86_64-linux-gnu/` aut
 - `python3 report.py` regenerates both reports and [summary.csv](data/summary.csv) from the raw JSON using [stats.py](stats.py). This needs neither a network connection nor npm. The chart styling is in [report.css](report.css).
 - The npm lockfile pins the official Svelte toolchain. Browser binaries, extracted libraries, installed packages and generated apps are ignored by Git.
 
+For a separate comparison against PyPI 0.7.0, see [the wheel test instructions](METHOD.md#script-edits). The main command uses archived wheel samples. It also includes the separate three-way control when the assets and Chromium version match.
+
 Run `node verify.mjs` to check the offline report, local links, both chart views, five viewport sizes and a byte-for-byte CSV download.
 
 ## Implementation notes
 
-This run includes uncommitted Python frontend changes on top of revision `71dabaa`. Use the [source, application and executable fingerprints](data/environment.json) when comparing builds. The older JS-authored results are historical only. Run `node browser.mjs --probe-grid` to repeat the separate DOM instrumentation check.
+Use the [source, application and executable fingerprints](data/environment.json) to identify the tested build. Both Rust binaries report 0.7.0. The [previous suite](baseline/v070/environment.json) predates the version bump. See [the protocol](METHOD.md#before-and-after) for how source identity was checked. Run `node browser.mjs --probe-grid` for the DOM instrumentation or `node browser.mjs --probe-script` for the function edit.
 
 - **Compiler**. The Rust build already parsed its config once and wrote generated fragments into a growing string. The compiler now passes the same output and mapping buffers through child factories and omits mapping work when disabled. Child components share generated runtime functions. The minifier reuses scratch storage and prerendering reuses its output string across routes. These are Rust buffer and ownership changes. There is no process-wide arena or cache of previous compilations.
 - **WASM**. The compiler emits bulk-memory copy and can forward a string or JSON slice as a packed pointer and length without copying it. The existing aligned growing heap, conditional WASI imports and UTF-8 bridge remain in use. The generated copy instruction requires WebAssembly bulk memory support.
-- **Development**. The Rust dev server caches component parses by canonical path and exact contents. With source maps disabled it can skip bundle generation on a compatible text change. EventSource updates text and CSS for client-only apps. Handler, structural and SSR changes use reloads. Run `node checks/hot.mjs` for the state, focus and reload checks and `node checks/incremental.mjs` for the imported-child test. These checks are outside the timed suite.
-- **Updates**. Scalar text, attribute and child prop bindings can skip unrelated changes. Parenthesized arithmetic shares one check per key within a scope. Multi-key expressions can run once when several inputs change. Complex expressions, function calls and mutable objects take the conservative path.
+- **Development** · The Rust dev server caches component parses by canonical path and exact contents. With source maps disabled it can skip bundle generation on a compatible text change. EventSource delivers text and CSS patches and signals compatible Python function replacements. The browser reuses live component state. Structural, server and SSR changes can still reload the page. Run `node checks/hot.mjs` for the state, focus and reload checks and `node checks/incremental.mjs` for the imported-child test.
+- **Updates** · Scalar text, attribute and child prop bindings can skip unrelated changes. With maps disabled, the compiler groups matching arithmetic elements into a loop. The dependency scanner recognizes nested scalar paths, constant indexes and some derived and conditional expressions. It falls back for mutable objects, arbitrary calls and dynamic indexes. Run `node checks/dependencies.mjs` to exercise nested writes and grouped updates with and without SSR and source maps.
 - **Lists**. Give each item a stable unique key. An unchanged prefix is checked in order. The remaining keys are looked up in a map and matching rows keep their nodes and bindings. An append uses a fragment. Simple unindexed rows displaying their own primitive key share temporary rendering storage. Rows that need live bindings keep their own scopes. Reorders use DOM moveBefore where supported and insertBefore elsewhere. Focus preservation was checked in Chromium. Older browsers can lose focus during fallback moves. Unkeyed lists reuse positions.
 - **Hydration**. The compiler emits matching display-contents wrappers for control flow. The client claims compatible DOM under each parent and installs handlers, reconciles text, and removes leftover nodes. Structural mismatches may create new nodes. The prerenderer supports a subset of expressions. Browser normalization of invalid markup, including restricted table content, can change the tree. The report measures navigation and verifies object identity. It does not benchmark the hydration phase in isolation.
 
@@ -60,6 +62,7 @@ After installing dependencies and Chromium as described above, run these command
     node checks/runtime.mjs
     node checks/python-frontend.mjs
     node checks/hot.mjs
+    node checks/dependencies.mjs
     node checks/incremental.mjs
     node examples.mjs
     node verify.mjs

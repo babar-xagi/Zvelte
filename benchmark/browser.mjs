@@ -1,22 +1,51 @@
 import { launch } from './chromium.mjs';
 import { createServer } from 'node:http';
 import { resolve, extname } from 'node:path';
-import { readFileSync, writeFileSync, readdirSync, existsSync } from 'node:fs';
-import { spawn } from 'node:child_process';
+import { readFileSync, writeFileSync, readdirSync, mkdtempSync, copyFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { spawn, execFileSync } from 'node:child_process';
 import { setTimeout as pause } from 'node:timers/promises';
 import { once } from 'node:events';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 const sides=['zvelte','svelte'], apps=['counter','list','grid','tree','tasks','routes'];
 const smoke=process.argv.includes('--smoke');
+const scriptProbe=process.argv.includes('--probe-script');
+const releaseProbe=scriptProbe && process.argv.includes('--released');
+const compareRelease=process.argv.includes('--compare-release');
+const releaseBin=process.env.ZVELTE_RELEASE_BIN;
+if (releaseProbe || compareRelease) {
+  assert(releaseBin,'Set ZVELTE_RELEASE_BIN to the installed 0.7.0 binary');
+  assert.equal(execFileSync(releaseBin,['--version'],{encoding:'utf8'}).trim(),'zvelte version 0.7.0');
+}
 const folder=smoke?'.work':'data';
 const save=(file,values)=>writeFileSync(folder+'/'+file+'.json', JSON.stringify(values,null,2)+'\n');
 const docs=JSON.parse(readFileSync('data/assets.json','utf8'));
 const artifacts = new Map();
-for (const {side,app,files} of docs) for (const file of files) {
+for (const {side,app,files} of scriptProbe?[]:docs) for (const file of files) {
   const buf=readFileSync(`.work/${side}/${app}/dist/${file.path}`);
   assert.equal(createHash('sha256').update(buf).digest('hex'),file.sha256);
   artifacts.set([side,app,file.path].join('/'),buf);
+}
+// Use a separate directory for the wheel. Never overwrite measured source output.
+const compareApps=['grid','tree'];
+if(compareRelease) {
+  const baseline=JSON.parse(readFileSync('baseline/v070/assets.json','utf8'));
+  for(const app of compareApps) {
+    const tmp=mkdtempSync(resolve(tmpdir(),'zvelte-wheel-'));
+    try {
+      const src=resolve('.work','zvelte',app);
+      for(const name of readdirSync(src)) {
+        if(name.endsWith('.zvelte') || name==='app.toml') copyFileSync(resolve(src,name),resolve(tmp,name));
+      }
+      execFileSync(releaseBin,['build'],{cwd:tmp});
+      for(const file of baseline.find(r=>r.side==='zvelte' && r.app===app).files) {
+        const buf=readFileSync(resolve(tmp,'dist',file.path));
+        assert.equal(createHash('sha256').update(buf).digest('hex'),file.sha256);
+        artifacts.set('wheel/'+app+'/'+file.path,buf);
+      }
+    } finally { rmSync(tmp,{recursive:true,force:true}); }
+  }
 }
 let prefix;
 const server=createServer((req,res)=>{
@@ -231,17 +260,21 @@ async function test(side,app,round,order) {
   return {side,app,round,order,nav,metrics,info};
 }
 
-async function devTest(side,round,order) {
+async function devTest(side,round,order,script=false) {
   const z=side==='zvelte',dir=resolve('.work',side,'counter'),src=dir+'/App.'+side;
   const original=readFileSync(src,'utf8');
+  const source=script ? original.replace('count += 1','count += step()')
+    .replace('</script>',(z?'def step():\n    return 1':'function step() { return 1; }')+'\n</script>')
+    .replace('</main>','<output id="step">{step()}</output></main>') : original;
   const port=z?4181:4182;
   const url='http://127.0.0.1:'+port+'/';
   const context=await browser.newContext(opts);
   const page=await context.newPage();
   let logs='',loads=0;
   page.on('load',()=>loads++);
+  if(script) writeFileSync(src,source);
   const start=performance.now();
-  const child=spawn(resolve(z?'../target/release/zvelte':'node_modules/.bin/vite'),
+  const child=spawn(resolve(z?(releaseProbe?releaseBin:'../target/release/zvelte'):'node_modules/.bin/vite'),
     z?['dev']:['--host','127.0.0.1','--port',String(port),'--strictPort'],{cwd:dir,detached:true});
   const closed=once(child,'close');
   for(const stream of [child.stdout,child.stderr]) stream.on('data',b=>logs+=b);
@@ -262,6 +295,19 @@ async function devTest(side,round,order) {
     await page.waitForFunction(()=>document.querySelector('#value')?.textContent==='1',null,{timeout:3000});
     // Give the initial version poll and HMR connection time to settle.
     await pause(720+((round+1)*137)%500);
+    if (script) {
+      assert.equal(await page.textContent('#step'),'1');
+      await page.evaluate(()=>window.originalButton=document.querySelector('#inc'));
+      const before=loads,editStart=performance.now();
+      writeFileSync(src,source.replace('return 1','return 3'));
+      await page.waitForFunction(()=>document.querySelector('#step')?.textContent==='3',null,{timeout:6000});
+      const edit=performance.now()-editStart;
+      const state=await page.textContent('#value');
+      const kept=await page.evaluate(()=>window.originalButton===document.querySelector('#inc'));
+      await page.evaluate(()=>document.querySelector('#inc').click());
+      await page.waitForFunction(v=>document.querySelector('#value').textContent===String(+v+3),state,{timeout:3000});
+      return {side,round,order,edit,state,kept,loads:loads-before,after:await page.textContent('#value')};
+    }
     const before=loads,editStart=performance.now();
     writeFileSync(src,original.replace('Counter A','Counter B'));
     await page.waitForFunction(()=>document.querySelector('h1')?.textContent==='Counter B',null,{timeout:6000});
@@ -321,7 +367,35 @@ async function gridProbe(){
   save('grid-probe',readings);
 }
 try {
-  if(process.argv.includes('--probe-grid')) await gridProbe();
+  if(compareRelease) {
+    const tools=['wheel',...sides];
+    const orders=['012','120','201','210','102','021'];
+    for(let round=-1;round<12;round++) {
+      for(const app of round%2 ? [...compareApps].reverse() : compareApps) {
+        const sequence=orders[(round+orders.length)%orders.length];
+        for(let order=0;order<3;order++) {
+          const row=await test(tools[sequence[order]],app,round,order);
+          if(round>=0) results.push(row);
+        }
+      }
+      console.log('release comparison',round);
+    }
+    save('release-comparison',{...meta,end:new Date().toISOString(),
+      binary:createHash('sha256').update(readFileSync(releaseBin)).digest('hex'),
+      assets:docs.filter(r=>compareApps.includes(r.app)),results});
+  } else if(scriptProbe) {
+    // Separate fixture and sessions keep the historical heading edit unchanged.
+    const scripts=[];
+    for(let round=smoke?0:-1;round<(smoke?1:8);round++) {
+      for(let order=0;order<2;order++) {
+        const side=sides[(round+order+2)%2];
+        console.log('script',round,side);
+        const sample=await devTest(side,round,order,true);
+        if(round>=0) scripts.push(sample);
+      }
+    }
+    save(releaseProbe?'released-script-edits':'script-edits',scripts);
+  } else if(process.argv.includes('--probe-grid')) await gridProbe();
   else {
   for(let round=smoke?0:-1;round<(smoke?1:10);round++) {
     for(let i=0;i<apps.length;i++) {

@@ -75,7 +75,7 @@ Open [http://127.0.0.1:3000/](http://127.0.0.1:3000/) or the address the CLI pri
 | `app.toml` | Project entry, Python executable, host, port and output options |
 | `app.zvelte` | Server functions, initial values, markup, event handlers and styles |
 
-Keep the server running while editing. Zvelte 0.7.0 patches static text and compatible CSS in client-only apps. Try incrementing a counter and editing its heading. Scripts, structural edits and apps with a Python worker still trigger full reloads, which can reset unsaved form data.
+Keep the server running while editing. Zvelte 0.7.0 patches static text and compatible CSS in client-only apps. Try incrementing a counter and editing its heading. Scripts, structural edits and apps with a Python worker still trigger full reloads, which can reset unsaved form data. The Rust source after 0.7.0 also supports [compatible Python function edits](PYTHON_FRONTEND.md#editing-a-running-app).
 
 ## 🐍 4. Call Python from a button
 
@@ -168,7 +168,7 @@ Visit [http://127.0.0.1:8080/](http://127.0.0.1:8080/) and click the counter. St
 | `failed to read app.toml` | Run inside an app directory or supply a directory such as `zvelte check examples/03-python-api` from the repository root. |
 | Worker fails to start | Run `python3 --version`. Check `[python] executable` and install application dependencies in the same Python environment. |
 | A button cannot reach Python | Use the dev server URL and inspect the terminal and Network tab. Static previews cannot answer `/api/rpc`. |
-| An edit reloads the page | Only compatible client-only text and CSS edits preserve state in the Rust source build. Check the terminal for compile errors or a reload message. |
+| An edit reloads the page | The 0.7.0 wheel reloads on script changes. In newer Rust source, keep the template, state and function signatures stable. Check the terminal for compile errors or a reload message. |
 | `check` passes but JavaScript fails | Inspect the browser console. The template checker does not cover all embedded JavaScript errors. |
 
 Only run `zvelte clean` after reviewing the configured output and cache paths. It deletes those directories recursively. [Review the cleanup rules](CLI_REFERENCE.md#cleanup) before using custom paths.

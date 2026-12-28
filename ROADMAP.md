@@ -6,7 +6,7 @@
 
 ## 📍 How much is complete?
 
-The local development workflow covers **6 documented app commands**. The latest Ubuntu WSL2 run passed **64 of 64 Cargo tests including both production integration suites** and exercised **12 of 12 example apps** in Chromium. The Zig port passed **19 unit tests** and the same **13 server checks** used by Rust. All four apps in the [browser comparison](benchmark/four/RESULTS.md) reused **1,000 of 1,000** keyed rows on reversal.
+The local development workflow covers **6 documented app commands**. The latest Ubuntu WSL2 run passed **65 of 65 Cargo tests including both production integration suites** and exercised **12 of 12 example apps** in Chromium. The Zig port passed **19 unit tests** and the same **13 server checks** used by Rust. All four apps in the [browser comparison](benchmark/four/RESULTS.md) reused **1,000 of 1,000** keyed rows on reversal.
 
 Those counts describe specific checks. There is no agreed denominator for all work to reach 1.0. Production hosting is available for testing under application-specific load.
 
@@ -27,10 +27,10 @@ Those counts describe specific checks. There is no agreed denominator for all wo
 ## 🧪 Current limits and follow-up
 
 - **Zig coverage** · Verify additional platforms and larger deployments. The Linux host uses a thread per connection and supports fixed-length HTTP request bodies. Compiler behavior on every input has yet to be compared.
-- **Reactivity** · The Rust dependency scanner covers scalar expressions in text, attributes and props. Derived values, calls, mutable objects and nested reads still need broader tracking. See the [grid probe](benchmark/data/grid-probe.json).
+- **Reactivity** · The Rust source after 0.7.0 tracks nested scalar fields, constant indexes and some derived expressions. Dynamic indexes, mutable objects and arbitrary calls still need conservative checks. See the [dependency tests](benchmark/checks/dependencies.mjs).
 - **List cost** · The [six-app report](benchmark/REPORT.md) measures append, reversal, clearing and retained heap. Test larger rows with actions, nested components and editable controls.
 - **Hydration** · Prerendering handles a subset of expressions. Structural mismatches can replace nodes. Chromium was tested. Firefox, Safari and mobile coverage remain open.
-- **Development reload** · The Rust dev server caches parsed components and patches compatible client text and CSS. Preserving state through script changes, structural edits and SSR remains open.
+- **Development reload** · The Rust source now keeps state through compatible Python function edits as well as text and CSS changes. Structural edits, lifecycle hooks, other script languages and SSR still need broader support.
 - **Diagnostics** · The checker catches missing template references but can accept invalid embedded JavaScript. Accessibility and unused CSS probes also need broader coverage.
 - **Deployment** · The dev server shares one Python worker. Protect server files and review source maps before publishing any assets.
 

@@ -1,0 +1,162 @@
+[
+  {
+    "side": "zvelte",
+    "round": 0,
+    "order": 0,
+    "edit": 186.9186550000004,
+    "state": "0",
+    "kept": false,
+    "loads": 1,
+    "after": "3"
+  },
+  {
+    "side": "svelte",
+    "round": 0,
+    "order": 1,
+    "edit": 61.40824299999986,
+    "state": "0",
+    "kept": false,
+    "loads": 0,
+    "after": "3"
+  },
+  {
+    "side": "svelte",
+    "round": 1,
+    "order": 0,
+    "edit": 58.81161600000087,
+    "state": "0",
+    "kept": false,
+    "loads": 0,
+    "after": "3"
+  },
+  {
+    "side": "zvelte",
+    "round": 1,
+    "order": 1,
+    "edit": 137.11673600000177,
+    "state": "0",
+    "kept": false,
+    "loads": 1,
+    "after": "3"
+  },
+  {
+    "side": "zvelte",
+    "round": 2,
+    "order": 0,
+    "edit": 140.04356600000028,
+    "state": "0",
+    "kept": false,
+    "loads": 1,
+    "after": "3"
+  },
+  {
+    "side": "svelte",
+    "round": 2,
+    "order": 1,
+    "edit": 42.33754299999964,
+    "state": "0",
+    "kept": false,
+    "loads": 0,
+    "after": "3"
+  },
+  {
+    "side": "svelte",
+    "round": 3,
+    "order": 0,
+    "edit": 40.87912800000049,
+    "state": "0",
+    "kept": false,
+    "loads": 0,
+    "after": "3"
+  },
+  {
+    "side": "zvelte",
+    "round": 3,
+    "order": 1,
+    "edit": 159.37105499999961,
+    "state": "0",
+    "kept": false,
+    "loads": 1,
+    "after": "3"
+  },
+  {
+    "side": "zvelte",
+    "round": 4,
+    "order": 0,
+    "edit": 140.37855900000068,
+    "state": "0",
+    "kept": false,
+    "loads": 1,
+    "after": "3"
+  },
+  {
+    "side": "svelte",
+    "round": 4,
+    "order": 1,
+    "edit": 37.155986000001576,
+    "state": "0",
+    "kept": false,
+    "loads": 0,
+    "after": "3"
+  },
+  {
+    "side": "svelte",
+    "round": 5,
+    "order": 0,
+    "edit": 40.91912600000069,
+    "state": "0",
+    "kept": false,
+    "loads": 0,
+    "after": "3"
+  },
+  {
+    "side": "zvelte",
+    "round": 5,
+    "order": 1,
+    "edit": 140.5909610000017,
+    "state": "0",
+    "kept": false,
+    "loads": 1,
+    "after": "3"
+  },
+  {
+    "side": "zvelte",
+    "round": 6,
+    "order": 0,
+    "edit": 155.9431509999995,
+    "state": "0",
+    "kept": false,
+    "loads": 1,
+    "after": "3"
+  },
+  {
+    "side": "svelte",
+    "round": 6,
+    "order": 1,
+    "edit": 69.71113799999875,
+    "state": "0",
+    "kept": false,
+    "loads": 0,
+    "after": "3"
+  },
+  {
+    "side": "svelte",
+    "round": 7,
+    "order": 0,
+    "edit": 65.95849799999996,
+    "state": "0",
+    "kept": false,
+    "loads": 0,
+    "after": "3"
+  },
+  {
+    "side": "zvelte",
+    "round": 7,
+    "order": 1,
+    "edit": 159.72939100000076,
+    "state": "0",
+    "kept": false,
+    "loads": 1,
+    "after": "3"
+  }
+]

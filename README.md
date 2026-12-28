@@ -8,7 +8,9 @@ Choose the default [Rust implementation](src/summary.md) or the independent [Zig
 
 **Current status** · The Rust CLI and Python package are at `0.7.0`. The separate Zig build reports `0.4.0`. Use `dev` locally and `start` to serve a completed build.
 
-**New in 0.7.0** · The Rust compiler builds Python UI handlers into JavaScript, tracks scalar dependencies and reuses unchanged component parses in development. In the [six-app benchmark](benchmark/REPORT.md), saving a heading went from 175.27 ms to 30.33 ms. The 300-cell grid script shrank from 80.91 to 34.71 KiB. Updating all 300 cells still took 164.20 µs versus 147.97 µs in the previous run.
+**New in 0.7.0** · The Rust compiler builds Python UI handlers into JavaScript, tracks scalar dependencies and reuses unchanged component parses in development. In the [0.7.0 benchmark](benchmark/baseline/v070/summary.csv), saving a heading went from 175.27 ms to 30.33 ms. The 300-cell grid script shrank from 80.91 to 34.71 KiB. Updating all 300 cells still took 164.20 µs versus 147.97 µs in the previous run.
+
+**On main after 0.7.0** · The Rust compiler groups matching arithmetic elements and tracks nested fields and derived values. The dev server can [replace compatible Python functions](docs/PYTHON_FRONTEND.md#editing-a-running-app) while keeping the current state. Build from this checkout to try these changes. The PyPI wheel still reloads on script edits.
 
 ## 🐍 Build a UI in Python
 
@@ -133,9 +135,21 @@ In the [four-way benchmark](benchmark/four/RESULTS.md), Zig Zvelte had the lowes
 
 ### Zvelte Python frontend vs official Svelte
 
-In the [six-app local comparison](benchmark/index.html), the Rust source build produced smaller gzip totals and had lower median build times on all six apps. A saved heading appeared in 30.33 ms for Zvelte and 58.39 ms for Svelte. Both avoided a full page load. Zvelte preserved the edited counter in all eight trials. Handler and structural edits can still reset state.
+The [six-app benchmark](benchmark/index.html) compares Rust source `47d8cfc` with Svelte 5.61.0 in Chromium on WSL2. Both kept every original keyed row during reversal. These are medians from ten fresh browser contexts per side.
 
-The unrelated grid click took 5.75 µs in Zvelte and 30.22 µs in Svelte. Changing all 300 cells took 164.20 µs and 191.88 µs respectively. The 50-child app still shipped more uncompressed JavaScript in Zvelte. See the [results and ranges](benchmark/REPORT.md) and [measurement protocol](benchmark/METHOD.md) for the WSL2 and Chromium setup.
+| Workload | Zvelte Python | Svelte |
+| --- | ---: | ---: |
+| Update all 300 grid cells | 179.15 µs | 209.85 µs |
+| Change only the other counter | 6.95 µs | 40.15 µs |
+| Update 50 child components | 62.78 µs | 112.85 µs |
+| Create 1,000 rows | 34.93 ms | 33.79 ms |
+| Reverse those rows | 43.69 ms | 109.66 ms |
+
+The script edit changed a step function from 1 to 3. In eight trials, the source build kept the counter and button every time. Median time from save to DOM update was 23.21 ms for Zvelte and 42.62 ms for Svelte. The 0.7.0 wheel took 148.27 ms in a separate run and reloaded every time. Svelte replaced this component without a page load, resetting its local counter. The next click added three in all trials.
+
+The grid script fell from 34.71 to 4.42 KiB before compression and from 2.46 to 1.51 KiB after gzip. Full-grid time rose from 164.20 µs in the previous run. Svelte's full-grid time rose too. The two tools' timing ranges overlap for both the grid and row creation. Another build ran during part of the benchmark. See [sample ranges and raw data](benchmark/REPORT.md) and the [measurement protocol](benchmark/METHOD.md).
+
+A separate control rotated the wheel, current source and Svelte through every execution order. The checkout updated all 300 cells in 148.35 µs versus 190.43 µs for the wheel and 203.15 µs for Svelte. The checkout beat the wheel in 10 of 12 rounds. Their ranges still overlap. The unrelated counter had a slightly higher median on the checkout (6.85 vs 5.95 µs).
 
 ## 🔐 Before deploying
 

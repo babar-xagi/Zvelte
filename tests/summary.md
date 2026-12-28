@@ -4,7 +4,7 @@
 
 **Earlier baseline** · All 53 Rust tests passed on Linux x86-64 for [fb4a512](https://github.com/babar-xagi/Zvelte/commit/fb4a512). The local toolchain was Rust 1.100.1 and Python 3.15.2. Node.js 26.15.0 was used for additional checks on generated files.
 
-The current checkout passed **64 Cargo tests** on WSL2. Two Rust tests run eight [server checks](production.py) and five [HTTPS and database checks](secure.py). The HTTPS checks require the OpenSSL CLI. Chromium verified all 12 examples, including the order ledger. The release binary also served the 1,000-row list and completed HTTP, SSE and WebSocket calls in Chromium. Run `cargo fetch --locked` before the first offline build.
+The current checkout passed **65 Cargo tests** on WSL2. Two Rust tests run eight [server checks](production.py) and five [HTTPS and database checks](secure.py). The HTTPS checks require the OpenSSL CLI. Chromium verified all 12 examples, including the order ledger. The release binary also served the 1,000-row list and completed HTTP, SSE and WebSocket calls in Chromium. Run `cargo fetch --locked` before the first offline build.
 
 ## 🔁 Repeat the main checks
 
@@ -28,8 +28,10 @@ The Rust binary and Python launcher should both report `zvelte version 0.7.0`. T
 | [Integration tests](comprehensive_tests.rs) | 50 | Python browser alerts, configuration, parsing, validation, scaffolding, builds, cleanup, CSS, components, rendering, server protocols, native code, WebAssembly and wheel packaging |
 | [Production host](production.rs) | 2 | HTTP, SSE, WebSocket, public files, exports, parallel workers, recovery, overload, keep-alive, shutdown, serialized writes, TLS, authentication, rate limits and transaction isolation |
 | [Python frontend](python_frontend.rs) | 5 | Generated handlers, scoping, Python helpers and invalid programs |
-| [Dependency scanner](../src/compiler/dependencies.rs) | 1 | Scalar arithmetic, multiple keys and fallback for mutation, calls and nested reads |
+| [Dependency scanner](../src/compiler/dependencies.rs) | 2 | Arithmetic, multiple keys, nested paths, conditionals and fallback for unsupported calls and dynamic indexes |
 | [Runtime generation tests](runtime_tests.rs) | 3 | Each-key parsing and validation, optional generated helpers and prerendered whitespace |
+
+Separate Chromium checks cover [nested and derived updates](../benchmark/checks/dependencies.mjs), [function replacement, focus and worker behavior](../benchmark/checks/hot.mjs) and [incremental compilation](../benchmark/checks/incremental.mjs).
 
 The integration suite copies the twelve apps into temporary directories before checking and building them. Several tests start real Python workers and local HTTP or WebSocket servers. Others inspect generated files, execute WASM instructions in a test interpreter, or verify wheel contents, checksums and launcher behavior.
 

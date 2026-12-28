@@ -1,0 +1,24 @@
+[
+  {
+    "side": "zvelte",
+    "unrelated": {
+      "dataReads": 0,
+      "mutations": 0
+    },
+    "changed": {
+      "dataReads": 0,
+      "mutations": 300
+    }
+  },
+  {
+    "side": "svelte",
+    "unrelated": {
+      "dataReads": 0,
+      "mutations": 0
+    },
+    "changed": {
+      "dataReads": 0,
+      "mutations": 300
+    }
+  }
+]

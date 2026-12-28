@@ -100,7 +100,11 @@ This is a Python frontend language subset. It does not run arbitrary CPython mod
 
 ## Editing a running app
 
-Try the counter above with `zvelte dev` from the Rust source build. Increment it twice, then change `Clicked` to `Pressed`. In a browser with EventSource the number stays at two. Editing a rule in an existing style block can preserve it too. Changing the handler, the template structure or the component’s style scope can reset the counter. Apps using server workers, SSR or prerendering still reload.
+**PyPI 0.7.0** · Run the counter above with `zvelte dev`. Increment it twice, then change `Clicked` to `Pressed`. In a browser with EventSource the number stays at two. Editing a rule in an existing style block can preserve it too. Script edits reload the page.
+
+**Rust source after 0.7.0** · From the repository root, run `cargo run --locked -- dev /path/to/your/app`. Click twice, change `count += 1` to `count += 3` and save. The next click should take the counter from 2 to 5. This is hot module replacement (HMR). Existing nodes, focus and component state survive compatible function body edits. An unchanged Python backend can keep its running worker.
+
+Use one compiled Python client script per component. Keep function signatures, state declarations, the template and generated helpers stable. A server edit, lifecycle hook, routing, SSR, prerendering or a change to the component structure can require a full reload. Save form data before making those edits.
 
 The cache belongs to the running dev server. It checks each imported file against its saved source and parses only changed components. With `[build] source_maps = false` and built-in CSS processing, an edit confined to existing text nodes can skip bundle generation. Keep maps enabled if you need them for debugging. They embed source text, so the compiler must refresh them after edits.
 
@@ -108,7 +112,11 @@ The cache belongs to the running dev server. It checks each imported file agains
 
 The Rust compiler resolves function bindings once. The DOM event dispatcher flushes synchronous changes once per event. An ordinary counter emits direct state assignments and no Python runtime helpers. Counted loops over `range(n)` avoid creating a list. Counting a filtered list of original elements avoids allocating an intermediate result. Keyed lists reuse DOM nodes when their order changes.
 
-For a binding like `{count + 1}`, the runtime checks `count` once per scope, even when many siblings use it. For `{count + offset}`, it checks both inputs and runs the binding once if either changed. Calls, mutable objects, nested reads and derived expressions may still perform work during unrelated updates.
+For a binding like `{count + 1}`, the runtime checks `count` once per scope, even when many siblings use it. For `{count + offset}`, it checks both inputs and runs the binding once if either changed.
+
+The newer Rust source can also track `user.info.points`, `rows[0]["score"]`, simple conditional expressions and scalar inputs to `derived(user.info.points * factor)`. Changing a different field can skip the calculation. In-place changes to a watched leaf still update the page. The runtime checks those inputs during updates. Unknown calls, dynamic indexes and mutable objects can require more work.
+
+With source maps off, the compiler can generate a single loop for four or more adjacent elements such as `<i>{count + 1}</i>`, `<i>{count + 2}</i>` and so on. Each element keeps its own DOM node. Attributes, events or a different expression can prevent grouping.
 
 ```bash
 cargo test --locked -- --test-threads=1
@@ -118,9 +126,10 @@ npm ci
 npx playwright install chromium
 node checks/python-frontend.mjs
 node checks/hot.mjs
+node checks/dependencies.mjs
 node checks/incremental.mjs
 ```
 
 The browser check covers static pages, input binding, keyed rows, SSR, minification, props, async handlers, timer callbacks and a live Python worker call.
 
-In a local WSL Chromium run, the [counter fixture](../benchmark/checks/python-frontend.mjs) completed 1,000 programmatic clicks, kept its original text node and made zero requests during the clicks. With minification enabled and SSR and source maps disabled, that fixture's `app.js` was 3,195 bytes (1,205 bytes gzip). This check measures the output size and validates behavior. It does not measure interactions per second or compare performance with another framework.
+In a local WSL Chromium run, the [counter fixture](../benchmark/checks/python-frontend.mjs) completed 1,000 programmatic clicks, kept its original text node and made zero requests during the clicks. With minification enabled and SSR and source maps disabled, that fixture's `app.js` was 3,012 bytes (1,132 bytes gzip). This check measures the output size and validates behavior. It does not measure interactions per second or compare performance with another framework.

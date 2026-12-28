@@ -47,6 +47,9 @@ def collect():
     for r in read('dev'):
         for field in ['html','mounted','edit']:
             samples[(field,'counter','ms',r['side'])].append(r[field])
+    for field,source in [('script','script-edits'),('released_script','released-script-edits')]:
+        for r in read(source):
+            samples[(field,'counter','ms',r['side'])].append(r['edit'])
     for r in read('rpc'):
         app='rpc'+str(r['clients'])
         for key,q in [('latency',.5),('tail',.95)]:

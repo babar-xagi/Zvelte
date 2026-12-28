@@ -14,6 +14,10 @@ try{
     if(a.startsWith('file:')) assert(existsSync(fileURLToPath(a)),a);
     if(new URL(a).hash) assert.equal(await page.locator(new URL(a).hash).count(),1);
   }
+  assert.equal(await page.locator('#script-hmr figure').count(),2);
+  const scriptRows=await page.locator('#script-hmr tbody tr').allTextContents();
+  assert.equal(scriptRows.length,4);
+  assert(scriptRows[0].includes('PyPI 0.7.0') && scriptRows[2].includes('Current source'));
   for(const w of [1440,1024,768,390,320]){
     await page.setViewportSize({width:w,height:980});
     for(const mode of ['median','spread']){

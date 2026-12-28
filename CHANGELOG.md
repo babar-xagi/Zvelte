@@ -15,13 +15,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Watch nested fields, constant indexes and conditional expressions. Reuse derived results when the compiler proves their inputs are unchanged.
 - Replace compatible Python client function bodies while preserving state, focus and existing DOM nodes. Retain the worker when only client logic changes. Server edits, incompatible state, lifecycle hooks and unsupported components still use a full reload.
 
+### 📊 Local measurements
+
+- The 300-cell grid shipped 4,526 bytes of JavaScript, down from 35,540. The 50-child app went from 55,615 to 31,549 bytes.
+- In the step-function test, the Rust checkout preserved the original button and counter in eight of eight edits. The save-to-DOM median was 23.21 ms. PyPI 0.7.0 took 148.27 ms and reloaded eight times in a separate run.
+- The main run measured 179.15 µs per full-grid update, up from 164.20 µs. Svelte moved from 191.88 to 209.85 µs. [Ranges and limitations](benchmark/REPORT.md) matter when interpreting these changes.
+- In a separate 12-round comparison, the checkout updated all cells in 148.35 µs versus 190.43 µs for the 0.7.0 wheel. It beat the wheel in 10 of 12 rounds. The ranges overlap.
+
 ## [0.7.0] - 2026-12-28
 
 ### 📊 Local performance
 
 - The 300-cell grid generated 34.71 KiB of JavaScript, down from 80.91 KiB. An unrelated click read zero grid text nodes, down from 300.
 - Median heading update time fell from 175.27 ms to 30.33 ms. All eight edits preserved the counter. A child text edit reused 50 of 51 parses.
-- Full-grid updates moved from 147.97 to 164.20 µs. Both frameworks had slower fresh builds in the later run. See [timings, ranges and sample counts](benchmark/REPORT.md).
+- Full-grid updates moved from 147.97 to 164.20 µs. Both frameworks had slower fresh builds in the later run. See [timings, ranges and sample counts](benchmark/baseline/v070/summary.csv).
 
 ### 🐍 Python frontend compiler for Rust
 

@@ -13,7 +13,7 @@
     "code": "<p>{1 + 1}</p>",
     "status": "Accepted",
     "exit": 0,
-    "log": "1798420579901 START \".\"\n1798420579902 COMPLETED 1 FILES 0 ERRORS 0 WARNINGS 0 FILES_WITH_PROBLEMS"
+    "log": "1798437388908 START \".\"\n1798437388908 COMPLETED 1 FILES 0 ERRORS 0 WARNINGS 0 FILES_WITH_PROBLEMS"
   },
   {
     "label": "Unknown template variable",
@@ -29,7 +29,7 @@
     "code": "<p>{misspelled}</p>",
     "status": "Accepted",
     "exit": 0,
-    "log": "1798420582104 START \".\"\n1798420582106 COMPLETED 1 FILES 0 ERRORS 0 WARNINGS 0 FILES_WITH_PROBLEMS"
+    "log": "1798437390620 START \".\"\n1798437390620 COMPLETED 1 FILES 0 ERRORS 0 WARNINGS 0 FILES_WITH_PROBLEMS"
   },
   {
     "label": "Mismatched closing tag",
@@ -45,7 +45,7 @@
     "code": "<section>hello</article>",
     "status": "Error",
     "exit": 1,
-    "log": "1798420584128 START \".\"\n1798420584129 ERROR \"App.svelte\" 1:15 \"`</article>` attempted to close an element that was not open\\nhttps://svelte.dev/e/element_invalid_closing_tag\"\n1798420584129 ERROR \"App.svelte\" 1:15 \"`</article>` attempted to close an element that was not open\\nhttps://svelte.dev/e/element_invalid_closing_tag\"\n1798420584129 COMPLETED 1 FILES 2 ERRORS 0 WARNINGS 1 FILES_WITH_PROBLEMS"
+    "log": "1798437392193 START \".\"\n1798437392194 ERROR \"App.svelte\" 1:15 \"`</article>` attempted to close an element that was not open\\nhttps://svelte.dev/e/element_invalid_closing_tag\"\n1798437392195 ERROR \"App.svelte\" 1:15 \"`</article>` attempted to close an element that was not open\\nhttps://svelte.dev/e/element_invalid_closing_tag\"\n1798437392195 COMPLETED 1 FILES 2 ERRORS 0 WARNINGS 1 FILES_WITH_PROBLEMS"
   },
   {
     "label": "Invalid script assignment",
@@ -61,7 +61,7 @@
     "code": "<script>\nlet count = ;\n</script>\n<p>Hello</p>",
     "status": "Error",
     "exit": 1,
-    "log": "1798420586760 START \".\"\n1798420586762 ERROR \"App.svelte\" 2:13 \"Unexpected token\\nhttps://svelte.dev/e/js_parse_error\\n\\nIf you expect this syntax to work, here are some suggestions: \\nIf you use typescript with `svelte-preprocess`, did you add `lang=\\\"ts\\\"` to your `script` tag? \\nDid you setup a `svelte.config.js` or `vite.config.js`? \\nSee https://github.com/sveltejs/language-tools/tree/master/docs#using-with-preprocessors for more info.\"\n1798420586762 ERROR \"App.svelte\" 2:13 \"Expression expected.\"\n1798420586762 COMPLETED 1 FILES 2 ERRORS 0 WARNINGS 1 FILES_WITH_PROBLEMS"
+    "log": "1798437393892 START \".\"\n1798437393893 ERROR \"App.svelte\" 2:13 \"Unexpected token\\nhttps://svelte.dev/e/js_parse_error\\n\\nIf you expect this syntax to work, here are some suggestions: \\nIf you use typescript with `svelte-preprocess`, did you add `lang=\\\"ts\\\"` to your `script` tag? \\nDid you setup a `svelte.config.js` or `vite.config.js`? \\nSee https://github.com/sveltejs/language-tools/tree/master/docs#using-with-preprocessors for more info.\"\n1798437393893 ERROR \"App.svelte\" 2:13 \"Expression expected.\"\n1798437393893 COMPLETED 1 FILES 2 ERRORS 0 WARNINGS 1 FILES_WITH_PROBLEMS"
   },
   {
     "label": "Clickable div without keyboard support",
@@ -77,7 +77,7 @@
     "code": "<div onclick={() => console.log(1)}>Action</div>",
     "status": "Warning",
     "exit": 0,
-    "log": "1798420589522 START \".\"\n1798420589524 WARNING \"App.svelte\" 1:1 \"Visible, non-interactive element `<div>` with a click event must be accompanied by a keyboard event handler. Consider whether an interactive element such as `<button type=\\\"button\\\">` or `<a>` might be more appropriate\\nhttps://svelte.dev/e/a11y_click_events_have_key_events\"\n1798420589524 WARNING \"App.svelte\" 1:1 \"`<div>` with a click handler must have an ARIA role\\nhttps://svelte.dev/e/a11y_no_static_element_interactions\"\n1798420589524 COMPLETED 1 FILES 0 ERRORS 2 WARNINGS 1 FILES_WITH_PROBLEMS"
+    "log": "1798437395819 START \".\"\n1798437395821 WARNING \"App.svelte\" 1:1 \"Visible, non-interactive element `<div>` with a click event must be accompanied by a keyboard event handler. Consider whether an interactive element such as `<button type=\\\"button\\\">` or `<a>` might be more appropriate\\nhttps://svelte.dev/e/a11y_click_events_have_key_events\"\n1798437395821 WARNING \"App.svelte\" 1:1 \"`<div>` with a click handler must have an ARIA role\\nhttps://svelte.dev/e/a11y_no_static_element_interactions\"\n1798437395821 COMPLETED 1 FILES 0 ERRORS 2 WARNINGS 1 FILES_WITH_PROBLEMS"
   },
   {
     "label": "Unused CSS selector",
@@ -93,6 +93,6 @@
     "code": "<p>hello</p>\n<style>\n.missing { color: red }\n</style>",
     "status": "Warning",
     "exit": 0,
-    "log": "1798420592102 START \".\"\n1798420592103 WARNING \"App.svelte\" 3:1 \"Unused CSS selector \\\".missing\\\"\\nhttps://svelte.dev/e/css_unused_selector\"\n1798420592104 COMPLETED 1 FILES 0 ERRORS 1 WARNINGS 1 FILES_WITH_PROBLEMS"
+    "log": "1798437397662 START \".\"\n1798437397663 WARNING \"App.svelte\" 3:1 \"Unused CSS selector \\\".missing\\\"\\nhttps://svelte.dev/e/css_unused_selector\"\n1798437397663 COMPLETED 1 FILES 0 ERRORS 1 WARNINGS 1 FILES_WITH_PROBLEMS"
   }
 ]

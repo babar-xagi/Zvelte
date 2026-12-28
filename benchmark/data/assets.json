@@ -4,16 +4,16 @@
     "app": "counter",
     "files": [
       {
-        "path": "app.58e2533d.js",
-        "raw": 3443,
-        "gzip": 1290,
-        "sha256": "9c36b5273bda6878285cede981845565c3e97f490def8f407d77368ff5e9aa23"
+        "path": "app.92a4a32e.js",
+        "raw": 3260,
+        "gzip": 1219,
+        "sha256": "b8c5e9505dde80b12c4db88a3c56c868c924714d30907698ed7ae91d6fd642c6"
       },
       {
         "path": "index.html",
         "raw": 259,
         "gzip": 209,
-        "sha256": "a6fa126a1011d1eaf929bf4f7efbae0a25837cb671b1dd7bf8f1a8ddef45901e"
+        "sha256": "6dab47f96dccdee67f2037bf07cd0952f9c75f902aee7258c0d80080f7ffff0b"
       }
     ],
     "components": 1,
@@ -44,16 +44,16 @@
     "app": "list",
     "files": [
       {
-        "path": "app.6862ee5e.js",
-        "raw": 8331,
-        "gzip": 2737,
-        "sha256": "634557fc04b53274bb3163323ef2b2ba1c3e6387b5e165044ad877576cc0798a"
+        "path": "app.b078f9b5.js",
+        "raw": 8148,
+        "gzip": 2676,
+        "sha256": "c0c8274b417714867ca74a85945ce906a43f2b3ed6b4d326c94badf36538528c"
       },
       {
         "path": "index.html",
         "raw": 259,
-        "gzip": 208,
-        "sha256": "e68e86b52513bf34d0c5aac0063782a91e033553c7922b8c31286321181ded37"
+        "gzip": 210,
+        "sha256": "f76655e41157c9a18a2e07f9f1641d673ae67cfb1d1d0c47de35116a334d6470"
       }
     ],
     "components": 1,
@@ -84,16 +84,16 @@
     "app": "grid",
     "files": [
       {
-        "path": "app.ffe5207d.js",
-        "raw": 35540,
-        "gzip": 2515,
-        "sha256": "f586c2660eeef52bb20a89e0283080689830a9454692d259d3402411aa6ae2b3"
+        "path": "app.1a2b1387.js",
+        "raw": 4526,
+        "gzip": 1548,
+        "sha256": "579c673d9dafd2baf7e261b0d95484b1503d1bfb06e11f12bd7b66dfbf4538c1"
       },
       {
         "path": "index.html",
         "raw": 382,
         "gzip": 286,
-        "sha256": "7486a2a912356d642e987dcbaaf36c070527761a166d2d266df9f66ff30bbf69"
+        "sha256": "8551830a6a5f83ec9816ba57c51602b817620082f22d7edbe3bc1403cb460d16"
       }
     ],
     "components": 1,
@@ -130,16 +130,16 @@
     "app": "tree",
     "files": [
       {
-        "path": "app.ed453057.js",
-        "raw": 55615,
-        "gzip": 5269,
-        "sha256": "90c91e4f6aaa74534b3d1c7cea236c0fa3e11f62750ebc1b74982f9372056a2f"
+        "path": "app.a80ac004.js",
+        "raw": 31549,
+        "gzip": 3861,
+        "sha256": "9fb26bd3730d49fca09e32da5f69d22dcb6ce354e0772808b3e8b4a781fbd915"
       },
       {
         "path": "index.html",
         "raw": 2075,
         "gzip": 564,
-        "sha256": "eaa4b1802964e500090b420b081276a9cece133a3e42d966dbb30ed6b7b1fc8a"
+        "sha256": "08701a3ed48e959edac5c5d233cd79c2b75ac8d1c44320ee90c3471c0fe879b0"
       }
     ],
     "components": 51,
@@ -176,16 +176,16 @@
     "app": "tasks",
     "files": [
       {
-        "path": "app.fc94f16c.js",
-        "raw": 10130,
-        "gzip": 3220,
-        "sha256": "c4bb09024388f8395279033b855161b3cedf3064c419efc0fdd9f51d3e569c48"
+        "path": "app.abb1ea2d.js",
+        "raw": 9947,
+        "gzip": 3150,
+        "sha256": "e4077811a9236d22339138f7c56227fa2fdd4e5d7657484e5963f76b34c31639"
       },
       {
         "path": "index.html",
         "raw": 691,
-        "gzip": 426,
-        "sha256": "714d59a5720209f2217a2e0bcc74b2a287eacf5f1a183a900f2edc4e54758eac"
+        "gzip": 424,
+        "sha256": "b7d351c4215f33c049fc03eddd71d8d1f77e0173f82d08ee246c7487bb030ba0"
       }
     ],
     "components": 1,
@@ -222,34 +222,34 @@
     "app": "routes",
     "files": [
       {
-        "path": "app.6f9319f2.js",
-        "raw": 11401,
-        "gzip": 3273,
-        "sha256": "aeb01de60efc6dda480c0456330d424e305aa2f966861b6b76fff58abda201e8"
+        "path": "app.bb8ee1d1.js",
+        "raw": 11218,
+        "gzip": 3210,
+        "sha256": "5836c6bb8c2ec96433f7b4c4d85eba0996c83af263fc8cc8a97f297ee5141cff"
       },
       {
         "path": "catalog/index.html",
         "raw": 549,
-        "gzip": 353,
-        "sha256": "cb209673a8689fb1ab7a174f0eafb7a9ef777742b96f2bd7d49304eaac60765c"
+        "gzip": 349,
+        "sha256": "4c021a383c51e6203d1c6565c50121e0c98b7befc822a8790e94b019efbda4ea"
       },
       {
         "path": "index.html",
         "raw": 550,
-        "gzip": 354,
-        "sha256": "71ce20ff1fb4bb931ddb1240df3315ec4ef442b62388caf5c1334580f241eb0f"
+        "gzip": 350,
+        "sha256": "c0c58527c95fbcdbeb8ddcee31fa3895bbebc3b32756fcf59ff3e08d5ca6a373"
       },
       {
         "path": "reports/index.html",
         "raw": 549,
-        "gzip": 353,
-        "sha256": "da81a64a7d4adad2f341ef32db36fc9b81af609e7fcec59339c866743393f56f"
+        "gzip": 349,
+        "sha256": "296330735463d78cb3d795168815ccc1d54b5284fa317e250828cce96560ed5e"
       },
       {
         "path": "settings/index.html",
         "raw": 550,
-        "gzip": 354,
-        "sha256": "18c9e81be2214a4595c4f9e4c66c97c6b412c028c520ca0d884f07bf3d427c21"
+        "gzip": 350,
+        "sha256": "1bfcabbbf397bb56fdda5095682c484bb2fa613b3f087728635da6ba0ec0c4f0"
       }
     ],
     "components": 1,
@@ -353,31 +353,31 @@
         "path": "_app/version.json",
         "raw": 27,
         "gzip": 47,
-        "sha256": "5c8a4984268c869483f1fdc40743dcc3435e1a8ea3e22078f351b7d2ab4dc1ce"
+        "sha256": "0364900e711fa3ac15bba153c6230cadc2bdfb1e52e779f15c8fd54514efe04d"
       },
       {
         "path": "catalog/index.html",
         "raw": 1807,
-        "gzip": 695,
-        "sha256": "dc81e41cd78b0cb34942f47f501f0056447645b860751f5a3235bc85610f1564"
+        "gzip": 696,
+        "sha256": "97059db087f79532871e5eadf8b35f7f4394a4ae7cd8abcb7c64e6f30abccafa"
       },
       {
         "path": "index.html",
         "raw": 1795,
         "gzip": 694,
-        "sha256": "1e3a5c5916bf1a709d0ed1860550c6d681243c70320a9259405a5f1100c75bdc"
+        "sha256": "9a539305f52a2aa40875e6d356179af3b73e9df130af3f70810b550a89790a56"
       },
       {
         "path": "reports/index.html",
         "raw": 1807,
-        "gzip": 696,
-        "sha256": "839d21e4a8db524cba6a6ae911079c93d947f435abfe174d9c546eab50aaa7e8"
+        "gzip": 697,
+        "sha256": "bd48f1afdf45eb2dd5aab099f250ad663358fd1f82ef9571e2c8f2f282ff4658"
       },
       {
         "path": "settings/index.html",
         "raw": 1808,
-        "gzip": 697,
-        "sha256": "dfdb44db7f71372b9168c9d85ab1d03ed4a7d450d191daeba8e0bedf0349be66"
+        "gzip": 698,
+        "sha256": "27b0fc537f7d604d2e846c0b078cdc94195f66d36f855d1a3fc65107348cf380"
       }
     ],
     "components": 5,

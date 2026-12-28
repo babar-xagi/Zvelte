@@ -162,3 +162,4 @@ header h1{font-size:clamp(40px,5.2vw,68px)}
 .scripts .past{color:#576b7d}
 .scripts strong{width:58px;text-align:right;font:600 12px/1.5 var(--mono)}
 .spread .scripts .fill{opacity:1}
+.stat.w{color:#576b7d}

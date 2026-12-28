@@ -4,7 +4,7 @@
 
 ## What was compared
 
-All six Zvelte apps use **Python frontend source** compiled by the local Rust release build. Its version string still reads 0.6.0. The published 0.6.0 package lacks this full frontend pipeline. The browser executes generated JavaScript on both sides. Production browser tests reject network requests to external origins, non-GET calls and API calls. The backend test below is isolated.
+All six Zvelte apps use **Python frontend source** compiled by the local Rust release build. The local CLI reports 0.7.0 and includes changes after that release (commit `47d8cfc`). The script-edit test also measures the installed PyPI wheel separately. The browser executes generated JavaScript on both sides. Production browser tests reject network requests to external origins, non-GET calls and API calls. The backend test below is isolated.
 
 The comparison uses the [locked npm versions](package-lock.json) and the source hashes recorded in [environment.json](data/environment.json). The older JS-authored Zvelte measurements used different compiler, Node and Rust versions. Comparing their timings to this run would mix language changes with tooling and machine load. This report makes no such attribution.
 
@@ -45,17 +45,40 @@ This is a single-machine experiment on the WSL Linux filesystem. It measures spe
 - Check four route files for the correct headings and navigate through all four links in the browser. Require the same parsed button object to survive startup and verify a click. This tests reuse and behavior. It does not isolate hydration CPU time. The original counter value must survive the round trip in both apps. The task list and all other non-route apps are client-rendered.
 - [Dev sessions](data/dev.json) start a fresh server process and browser context per observation. Discard one pair then record eight. A 5 ms retry interval limits first HTML precision. The mount time includes that HTTP probe, browser navigation and selector detection. After incrementing once, wait 720–1,219 ms, edit one heading and measure time to observing the new DOM text. Record page loads and the resulting count. Both launchers reuse existing dependency caches. This is an edit loop with one changed component. Rust Zvelte sends changed text through EventSource. Vite uses its development update channel. This heading edit can reuse the Rust bundle with source maps disabled. The measurement includes file detection, compilation work, transport and DOM observation. It does not measure script replacement or compilation in isolation.
 
+### Script edits
+
+The [script test](browser.mjs) runs separately so the original heading workload stays unchanged. A temporary copy of each counter calls `step()` on click and displays its return value. After one click, change the return value from 1 to 3 and time the save through observation of the new value in the DOM. Check the page load count, original button identity, current counter value and that another click adds exactly 3. Restore the file after each session. A framework can replace the component without reloading the document, which can still lose local state.
+
+Discard one pair then record eight fresh pairs in alternating order, once for [PyPI 0.7.0](data/released-script-edits.json) and separately for [the Rust checkout](data/script-edits.json). Svelte runs in both comparisons. The two runs are separate in time. No timings from one run are pooled with the other.
+
+`npm run bench` reuses the archived wheel samples. To replace those samples deliberately, run the following after preparing the apps and installing browser dependencies from the [reproduction guide](README.md).
+
+```bash
+uv venv .work/py070
+uv pip install --python .work/py070/bin/python zvelte==0.7.0
+export ZVELTE_RELEASE_BIN="$(.work/py070/bin/python -c 'import zvelte;print(zvelte.find_binary())')"
+node browser.mjs --probe-script --released
+node browser.mjs --compare-release
+python3 report.py
+```
+
+### Direct comparison with the released wheel
+
+A separate [control](data/release-comparison.json) reuses the grid and 50-child exercises. The wheel builds the same sources in fresh temporary folders. The harness checks every generated file against the archived baseline hash. Within one Chromium session, discard a warm-up round, then run all six orderings of wheel, checkout and Svelte twice. Each tool occupies each position four times per app. Alternate which app runs first. Verify every cell and child after every batch. The table uses the median of 12 per-page medians per condition, outside the main CSV. Each workload label counts rounds where the checkout beat the wheel. Run `--compare-release` after the main suite to refresh this control. The report omits archived controls if the current grid or child assets or Chromium version differ.
+
+Another Rust compilation was observed on the same host during part of the main benchmark. Timing comparisons between days are sensitive to CPU contention. The extra control reduces order effects and uses identical generated files for the baseline but cannot isolate the machine from background work.
+
 ## Development HTTP
 
 [HTTP samples](data/rpc.json) compare the same JSON POST and sum-of-128-integers response. Zvelte runs a CPython worker over standard I/O. Kit runs a JavaScript endpoint in its Vite development server. Python's local HTTP client uses a new TCP connection for every call on both sides. After a readiness call and warm-up requests, time batches of 100 requests with one and eight clients. Alternate order, discard one server pair, then measure eight fresh server pairs. All 3,200 measured responses are checked. Client latency spans the request through reading the body. Batch rate includes client scheduling, encoding and validation. The p95 statistic is the median of per-batch request p95s. This experiment cannot establish production capacity, independent service latency or language speed.
 
 ## Before and after
 
-The [prior Python summary](baseline/python/summary.csv) and [current summary](data/summary.csv) come from separate runs. The report checks that the fixture hash maps agree for all 140 inputs. It shows the prior and current Svelte medians alongside Zvelte as a reference for timing variation. Each percentage uses 100 × (current / prior − 1). Prior values were recorded before changing the Rust dependency scanner, dev cache, event handling and generated code. The historical JS-authored Zvelte run in the parent baseline directory is excluded.
+The [0.7.0 baseline](baseline/v070/summary.csv) was captured before the release version bump. Its CLI reported 0.6.0. All 43 Rust and JavaScript source hashes in the [archived environment](baseline/v070/environment.json) match tag `v0.7.0`. This establishes matching compiler source. The archived run used a locally built executable. The script and direct comparison tests also use the actual PyPI wheel.
 
-The [intermediate run](baseline/intermediate/summary.csv) used the same fixtures before the last change to dependency discovery and text caching. Its [environment](baseline/intermediate/environment.json), [browser details](baseline/intermediate/browser-meta.json), [asset list](baseline/intermediate/assets.json), [edit sessions](baseline/intermediate/dev.json) and [DOM probe](baseline/intermediate/grid-probe.json) are archived separately. The main charts and downloadable CSV always use the final run. No observation was selected or averaged across runs.
+The report checks that all 140 fixture hashes match between the baseline and [current run](data/summary.csv). Svelte timings from both runs show how much the machine and toolchain varied. Percent change is 100 × (current / prior − 1). The [earlier Python](baseline/python/summary.csv), [intermediate](baseline/intermediate/summary.csv) and [JavaScript](baseline/summary.csv) experiments are archived separately.
 
-The JavaScript charts sum standalone `.js` files once per site from both [prior](baseline/python/assets.json) and [current](data/assets.json) inventories, before compression and after gzip per file. The complete output charts also include HTML, inline script, CSS and JSON. Browser timings use uncompressed local responses.
+The JavaScript charts sum standalone `.js` files once per site from both [prior](baseline/v070/assets.json) and [current](data/assets.json) inventories, before compression and after gzip per file. The complete output charts also include HTML, inline script, CSS and JSON. Browser timings use uncompressed local responses.
 
 ## Reading the data
 

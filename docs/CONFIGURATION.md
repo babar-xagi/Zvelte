@@ -142,7 +142,7 @@ asset_hashing = false        # Set true to emit content-hashed app.<8hex>.js + .
 |---|---|---|---|
 | `host` | string | `"127.0.0.1"` | Bind IP address. |
 | `port` | integer | `3000` | Initial TCP port (`zvelte dev` automatically tries `port..port+9` if busy). |
-| `hot_reload` | bool | `true` | Watch configuration, entry and imported components. The Rust source build sends compatible text and CSS patches over EventSource. Other changes and browsers without EventSource trigger a full reload. |
+| `hot_reload` | bool | `true` | Watch configuration, entry and imported components. EventSource delivers compatible text and CSS edits. The Rust source after 0.7.0 also supports [Python function edits](PYTHON_FRONTEND.md#editing-a-running-app). Unsupported changes can reload the page. |
 | `open_browser` | bool | `false` | Stored setting. Open the printed URL manually. |
 
 ### 9. `[build]`

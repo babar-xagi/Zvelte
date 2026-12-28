@@ -2,6 +2,8 @@
 
 Zvelte is a framework for building reactive web apps with Svelte-style templates and optional Python server functions. Either the default Rust compiler or the standalone Zig compiler turns `.zvelte` components into HTML, inline CSS and JavaScript. The browser updates the DOM directly. Apps can also run Rust code in the browser through WebAssembly or on the server through a native library.
 
+**Release and source** · [PyPI 0.7.0](https://pypi.org/project/zvelte/0.7.0/) compiles Python UI code and supports compatible text and CSS edits. The newer Rust checkout also watches nested scalar fields, groups arithmetic updates and swaps compatible Python function bodies. In the [local comparison](benchmark/REPORT.md) a 300-cell grid needed 4.42 KiB of JavaScript, down from 34.71 KiB. Full-grid timings varied between runs.
+
 This repository contains the **framework and its CLI**. Each directory under [examples](examples/summary.md) is a separate app with its own `app.toml`. Run app commands against one of those directories or a project created with `zvelte new`.
 
 | Read next | What it covers |
@@ -9,7 +11,7 @@ This repository contains the **framework and its CLI**. Each directory under [ex
 | [Zig compiler and Linux server](zigsrc/README.md) | Build, run and test the independent Zig implementation |
 | [Four-way performance results](benchmark/four/RESULTS.md) | Browser, JSON and authenticated SQLite tests against Reflex and Next.js |
 | [Compiler and runtime](src/summary.md) | Where parsing, validation, rendering, Python calls and Rust compilation happen |
-| [Example guide](examples/summary.md) | All eleven apps, their ports, and what to try in each |
+| [Example guide](examples/summary.md) | All twelve apps, their ports, and what to try in each |
 | [Verification report](tests/summary.md) | Test results, release checks, coverage and remaining gaps |
 | [Runtime and compiler changes](benchmark/README.md#implementation-notes) | List reconciliation, hydration, scope cleanup and development server changes |
 | [Zvelte Python frontend vs Svelte](benchmark/REPORT.md) | Six matched apps, browser checks and [interactive charts](benchmark/index.html) |
@@ -38,7 +40,7 @@ Open the URL printed by the server, usually `http://127.0.0.1:3000/` for this ex
 | `check [dir]` | Reads configuration, follows component imports and validates template references and script modes. Embedded programs still need runtime testing. |
 | `build [dir]` | Writes to the app's configured output directory, normally `dist/`. |
 | `start [dir]` | Serves compiled output and runs an optional pool of Python workers. [Production guide](docs/PRODUCTION.md) |
-| `dev [dir]` | Serves `.zvelte/dev/`, starts a worker when needed and patches compatible client text and styles. Other changes can reload the page. |
+| `dev [dir]` | Serves `.zvelte/dev/`, starts a worker when needed and patches compatible client text and styles. The Rust source after 0.7.0 also replaces compatible Python client functions. Other changes can reload the page. |
 | `clean [dir]` | Recursively removes configured output and cache directories plus `dist/`, `.zvelte/` and `.rustby/`. Check custom paths first. |
 
 ## 📦 What to deploy
