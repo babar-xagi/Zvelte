@@ -56,6 +56,8 @@ pub const ScriptContext = enum {
 
 pub const ScriptBlock = struct {
     lang: ScriptLang,
+    compiled_python: bool = false,
+    implicit_py: bool = false,
     context: ScriptContext,
     code: []const u8,
     line: usize,
@@ -135,6 +137,7 @@ pub const NodeType = enum {
 };
 
 pub const Node = struct {
+    hot_text_id: ?usize = null,
     node_type: NodeType = .element,
     tag: []const u8 = "",
     attributes: []const Attribute = &.{},

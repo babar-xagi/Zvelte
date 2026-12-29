@@ -9,6 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### ⚡ Zig frontend and Bun comparison
+
+- Measure the optimized Zig compiler against Bun + Svelte on six apps in a [separate two-tool report](benchmark/bun/zig-vs-svelte/index.html) with build, memory, output size, DOM update and HMR measurements.
+
+- Parse common Python scripts and bindings in Zig before starting CPython. Release temporary fallback expression trees after lowering. The [build comparison](benchmark/bun/ZIG_BUILDS.md) covers six apps and a 2,000-expression stress case.
+- Compile Python UI scripts with the [Zig frontend](zigsrc/src/source/python.zig). The [AST adapter](zigsrc/src/source/pyast.c) uses the local CPython library for syntax. Building the Zig CLI now requires `python3-embed` through pkg-config.
+- Share the browser behavior for nested dependency checks, grouped arithmetic updates, derived values and child components. Cache parsed imports and hot-replace compatible Python function bodies. Use `context="server"` for private Python code.
+- Verified 26 Zig unit tests, 13 production and security checks, 12 examples and the shared frontend, HMR and incremental tests. On a 51-component edit the dev server reused 50 parses.
+- Compare six apps before the native parser change in [75 charts](benchmark/bun/index.html). Rust had the lowest median build time for every app. Svelte had the lowest 1,000-row creation median. Zig and Rust reversed those rows in roughly 23 ms each. See [ranges and caveats](benchmark/bun/REPORT.md).
+
 ### ⚡ Rust frontend after 0.7.0
 
 - Compile repeated arithmetic elements into a shared loop and share prop setup for display-only children.

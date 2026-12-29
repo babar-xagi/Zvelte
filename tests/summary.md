@@ -37,7 +37,7 @@ The integration suite copies the twelve apps into temporary directories before c
 
 ## ⚡ Zig verification
 
-The Zig build passed **19 unit tests**, the same **8 production** and **5 security** checks as Rust, and the [integration suite](../zigsrc/tests/integration.py). Chromium exercised all twelve examples and the four SSR and minification combinations. The [RPC regression test](../zigsrc/tests/rpc.mjs) checks that a failed WebSocket call is never replayed over HTTP after sending.
+The Zig build passed **26 unit tests**, the same **8 production** and **5 security** checks as Rust, and the [integration suite](../zigsrc/tests/integration.py). Chromium exercised all twelve examples and the four SSR and minification combinations. The [RPC regression test](../zigsrc/tests/rpc.mjs) checks that a failed WebSocket call is never replayed over HTTP after sending.
 
 Run the following commands from the repository root with the [Zig prerequisites](../zigsrc/README.md) installed.
 

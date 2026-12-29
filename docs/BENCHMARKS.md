@@ -1,6 +1,12 @@
 # 📊 Zvelte benchmarks
 
-For both current compilers, see [Rust Zvelte vs Zig Zvelte vs Reflex vs Next.js](../benchmark/four/RESULTS.md) and the [offline charts](../benchmark/zvelte-reflex-nextjs.html).
+For optimized Zig Zvelte vs Bun + Svelte see the [two-tool charts](../benchmark/bun/zig-vs-svelte/index.html), [results](../benchmark/bun/zig-vs-svelte/REPORT.md) and [method](../benchmark/bun/zig-vs-svelte/README.md).
+
+For the latest Zig compiler changes, see the [before and after charts](../benchmark/bun/zig-builds.html) and [timing ranges](../benchmark/bun/ZIG_BUILDS.md).
+
+For the earlier Python UI comparison, see [Rust and Zig Zvelte vs Bun + Svelte](../benchmark/bun/REPORT.md) and [interactive charts](../benchmark/bun/index.html).
+
+For the server comparison, see [Rust Zvelte vs Zig Zvelte vs Reflex vs Next.js](../benchmark/four/RESULTS.md) and the [offline charts](../benchmark/zvelte-reflex-nextjs.html).
 
 See the [current Rust Zvelte vs Svelte measurements](../benchmark/REPORT.md), [charts](../benchmark/index.html) and [reproduction steps](../benchmark/README.md). The results below are archived compiler comparisons for version 0.2.1.
 

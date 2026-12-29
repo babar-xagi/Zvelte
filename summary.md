@@ -9,6 +9,7 @@ This repository contains the **framework and its CLI**. Each directory under [ex
 | Read next | What it covers |
 | --- | --- |
 | [Zig compiler and Linux server](zigsrc/README.md) | Build, run and test the independent Zig implementation |
+| [Bun + Svelte comparison](benchmark/bun/REPORT.md) | Python frontend builds, HMR, output and browser timing in both compilers |
 | [Four-way performance results](benchmark/four/RESULTS.md) | Browser, JSON and authenticated SQLite tests against Reflex and Next.js |
 | [Compiler and runtime](src/summary.md) | Where parsing, validation, rendering, Python calls and Rust compilation happen |
 | [Example guide](examples/summary.md) | All twelve apps, their ports, and what to try in each |
@@ -40,7 +41,7 @@ Open the URL printed by the server, usually `http://127.0.0.1:3000/` for this ex
 | `check [dir]` | Reads configuration, follows component imports and validates template references and script modes. Embedded programs still need runtime testing. |
 | `build [dir]` | Writes to the app's configured output directory, normally `dist/`. |
 | `start [dir]` | Serves compiled output and runs an optional pool of Python workers. [Production guide](docs/PRODUCTION.md) |
-| `dev [dir]` | Serves `.zvelte/dev/`, starts a worker when needed and patches compatible client text and styles. The Rust source after 0.7.0 also replaces compatible Python client functions. Other changes can reload the page. |
+| `dev [dir]` | Serves `.zvelte/dev/`, starts a worker when needed and patches compatible client text and styles. Both source builds also replace compatible Python client functions. Other changes can reload the page. |
 | `clean [dir]` | Recursively removes configured output and cache directories plus `dist/`, `.zvelte/` and `.rustby/`. Check custom paths first. |
 
 ## 📦 What to deploy
@@ -56,7 +57,7 @@ The browser needs `index.html`, `app.js` or its hashed equivalent, and any gener
 - The [changelog](CHANGELOG.md) records the return to Rust in 0.2.1, routing and WebSockets in 0.3.0, and WebAssembly memory and Python packaging in 0.4.0. [Benchmark figures](docs/BENCHMARKS.md) and the [Rust/Zig comparison](comparison.md) describe 0.2.1.
 - The [production server](docs/PRODUCTION.md) can terminate TLS and authenticate API calls. The [order ledger](examples/11-orders-api/README.md) scopes records to the verified account and serializes SQLite writes. Review the [local comparison](benchmark/zvelte-reflex-nextjs.html) and validate capacity with your own workload.
 
-**Local verification** passed 58 Cargo tests and 19 Zig unit tests. Both servers passed the same eight production checks and five security and database checks. Chromium checks exercised all 12 examples including the authenticated orders API page. See the [verification report](tests/summary.md) for scope and limitations.
+**Local verification** passed 65 Cargo tests and 26 Zig unit tests. Both servers passed the same eight production checks and five security and database checks. Chromium checks exercised all 12 examples including the authenticated orders API page. See the [verification report](tests/summary.md) for scope and limitations.
 
 ## 📚 Reference guides
 

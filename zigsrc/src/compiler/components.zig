@@ -59,12 +59,77 @@ pub const GraphError = error{
     OutOfMemory,
 };
 
-pub fn loadComponentGraph(
+// Parsed components own their source. Replace an arena only after parsing
+// succeeds. Generation-specific text IDs and wrappers live in a separate copy.
+pub const ParseCache = struct {
+    const Entry = struct { arena: std.heap.ArenaAllocator, source: []const u8, value: ast.Component, seen: bool = true };
+    entries: std.StringHashMap(Entry),
+    hits: usize = 0,
+    pub fn init(a: std.mem.Allocator) ParseCache {
+        return .{ .entries = std.StringHashMap(Entry).init(a) };
+    }
+    pub fn deinit(self: *ParseCache) void {
+        var it = self.entries.iterator();
+        while (it.next()) |e| {
+            e.value_ptr.arena.deinit();
+            self.entries.allocator.free(e.key_ptr.*);
+        }
+        self.entries.deinit();
+    }
+    fn begin(self: *ParseCache) void {
+        self.hits = 0;
+        var it = self.entries.valueIterator();
+        while (it.next()) |entry| entry.seen = false;
+    }
+    fn finish(self: *ParseCache, a: std.mem.Allocator) !void {
+        var obsolete: std.ArrayList([]const u8) = .empty;
+        var it = self.entries.iterator();
+        while (it.next()) |e| if (!e.value_ptr.seen) {
+            try obsolete.append(a, e.key_ptr.*);
+        };
+        for (obsolete.items) |k| {
+            var old = self.entries.fetchRemove(k).?;
+            old.value.arena.deinit();
+            self.entries.allocator.free(k);
+        }
+    }
+    fn load(self: *ParseCache, path: []const u8, source: []const u8) !ast.Component {
+        if (self.entries.getPtr(path)) |cached| {
+            if (std.mem.eql(u8, cached.source, source)) {
+                cached.seen = true;
+                self.hits += 1;
+                return cached.value;
+            }
+        }
+        const parent = self.entries.allocator;
+        var arena = std.heap.ArenaAllocator.init(parent);
+        errdefer arena.deinit();
+        const a = arena.allocator();
+        const src = try a.dupe(u8, source);
+        const parsed = try parser.parseComponent(a, src);
+        const record = Entry{ .source = src, .arena = arena, .value = parsed };
+        if (self.entries.getPtr(path)) |old| {
+            old.arena.deinit();
+            old.* = record;
+        } else {
+            const key = try parent.dupe(u8, path);
+            errdefer parent.free(key);
+            try self.entries.put(key, record);
+        }
+        return parsed;
+    }
+};
+pub fn loadComponentGraph(alloc: std.mem.Allocator, io: Io, project_dir_path: []const u8, entry_rel: []const u8) !ResolvedComponentGraph {
+    return loadCached(alloc, io, project_dir_path, entry_rel, null);
+}
+pub fn loadCached(
     alloc: std.mem.Allocator,
     io: Io,
     project_dir_path: []const u8,
     entry_rel: []const u8,
+    cache: ?*ParseCache,
 ) !ResolvedComponentGraph {
+    if (cache) |c| c.begin();
     const cwd = Io.Dir.cwd();
     const project_canon = cwd.realPathFileAlloc(io, project_dir_path, alloc) catch project_dir_path;
     const entry_path = try Io.Dir.path.join(alloc, &.{ project_dir_path, entry_rel });
@@ -84,7 +149,9 @@ pub fn loadComponentGraph(
         &components,
         &path_to_id,
         &visiting,
+        cache,
     );
+    if (cache) |c| try c.finish(alloc);
 
     return .{ .components = components.items };
 }
@@ -100,6 +167,7 @@ fn loadRecursive(
     components: *std.ArrayList(LoadedComponent),
     path_to_id: *std.StringHashMap(usize),
     visiting: *std.ArrayList([]const u8),
+    cache: ?*ParseCache,
 ) !usize {
     const canon_z = cwd.realPathFileAlloc(io, file_path, alloc) catch return GraphError.ImportedComponentNotFound;
     const canon: []const u8 = canon_z;
@@ -113,7 +181,7 @@ fn loadRecursive(
     errdefer _ = visiting.pop();
 
     const source_text = cwd.readFileAlloc(io, canon, alloc, .unlimited) catch return GraphError.ImportedComponentNotFound;
-    const parsed = parser.parseComponent(alloc, source_text) catch return GraphError.ParseError;
+    const parsed = (if (cache) |c| c.load(canon, source_text) else parser.parseComponent(alloc, source_text)) catch return GraphError.ParseError;
 
     var rel_path: []const u8 = rel_hint;
     if (std.mem.startsWith(u8, canon, project_canon)) {
@@ -155,6 +223,7 @@ fn loadRecursive(
             components,
             path_to_id,
             visiting,
+            cache,
         );
         try child_map.put(imp.name, child_id);
     }

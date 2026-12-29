@@ -1,0 +1,19 @@
+
+/* The comparison has two series, with consistent colors throughout. */
+:root{--ink:#152c34;--line:#dce4e6;--teal:#006e65;--orange:#b84918}
+body{background:#f5f7f7}
+header{background:radial-gradient(ellipse at 85% -50%,#174f55,transparent 72%),#0d252e}
+.top b i{background:linear-gradient(90deg,#6be3ce 0 42%,transparent 42% 58%,#ff9e73 58%)}
+h1{font-size:clamp(36px,4.65vw,64px)}
+h1 span{font-size:.73em;color:#93afb7}
+.lead{padding:26px 0 17px}
+.high article{background:#173540;border:1px solid #31505b}
+.high article b{font-size:clamp(18px,1.8vw,24px);letter-spacing:-.025em}
+.zig{color:var(--teal)}
+.svelte{color:var(--orange)}
+.reading{margin-top:15px;padding-top:10px;font:12px/1.4 var(--mono);color:var(--muted);border-top:1px solid var(--line)}
+figure{display:flex;flex-direction:column}
+.track{height:12px;min-width:0}
+aside p{border-color:var(--teal)}
+@media(max-width:1030px) and (min-width:760px){.high{grid-template-columns:repeat(3,minmax(0,1fr))}.high article{padding:12px}.high article b{font-size:17px}}
+@media(max-width:750px){.high{gap:7px}.high article{padding:10px 14px}.high article b{margin-top:3px}.reading{font-size:11px}}

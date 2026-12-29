@@ -6,6 +6,16 @@ This run compares Rust source [47d8cfc](https://github.com/babar-xagi/Zvelte/com
 
 Open **[index.html](index.html)** directly in a browser. It is a self-contained report with inline [CSS](report.css), paired charts, sample ranges and an offline CSV download. [REPORT.md](REPORT.md) has the same measurements in Markdown. [METHOD.md](METHOD.md) documents the workloads and limitations.
 
+## ⚡ Optimized Zig Zvelte vs Bun + Svelte
+
+Open the [two-tool charts](bun/zig-vs-svelte/index.html), [tables](bun/zig-vs-svelte/REPORT.md) or [run instructions](bun/zig-vs-svelte/README.md). This run uses the optimized Zig compiler and a separate output folder.
+
+## ⚡ Rust Zvelte, Zig Zvelte and Bun + Svelte
+
+The [Zig compiler follow-up](bun/zig-builds.html) compares build time and peak memory before and after adding the native parser. See the [ranges](bun/ZIG_BUILDS.md).
+
+The earlier [three-way comparison](bun/index.html) uses the same six apps with Bun running the official Svelte toolchain. See the [timings](bun/REPORT.md) and [reproduction steps](bun/README.md).
+
 ## 🔐 Rust Zvelte vs Zig Zvelte vs Reflex vs Next.js
 
 Read the [results in Markdown](four/RESULTS.md) or open the report locally. The [interactive comparison](zvelte-reflex-nextjs.html) includes a concurrent 10-minute authenticated SQLite test, isolated throughput trials, browser rendering, builds and JSON calls. Open the HTML offline to explore charts or download raw timings and source files. The [four-way guide](four/README.md) explains the fixtures, commands and limits.

@@ -173,6 +173,36 @@ const Parser = struct {
         const k = p.name();
         if (k.len == 0) return error.InvalidExpression;
         if (eq(k, "true") or eq(k, "false")) return .{ .flag = eq(k, "true") };
+        if (std.mem.startsWith(u8, k, "__py_") and p.eat("(")) {
+            const v = try p.expr(0);
+            const y: V = if (p.eat(",")) try p.expr(0) else .nil;
+            const expect = if (p.eat(",")) (try p.expr(0)).truth() else false;
+            if (!p.eat(")")) return error.InvalidExpression;
+            if (eq(k, "__py_len")) return switch (v) {
+                .list => V.int(v.list.len),
+                .obj => V.int(v.obj.count()),
+                .str => V.int(try std.unicode.utf8CountCodepoints(v.str)),
+                else => .nil,
+            };
+            if (eq(k, "__py_truth")) return .{ .flag = switch (v) {
+                .list => v.list.len != 0,
+                .obj => v.obj.count() != 0,
+                else => v.truth(),
+            } };
+            if (eq(k, "__py_count") and v == .list and y == .str) {
+                var count: usize = 0;
+                for (v.list) |row| if (row.field(y.str).truth() == expect) {
+                    count += 1;
+                };
+                return V.int(count);
+            }
+            if (eq(k, "__py_mul") and v == .num and y == .num) return .{ .num = v.num * y.num };
+            if (eq(k, "__py_add")) {
+                if (v == .num and y == .num) return .{ .num = v.num + y.num };
+                if (v == .str and y == .str) return V.string(try std.mem.concat(p.a, u8, &.{ v.str, y.str }));
+            }
+            return .nil;
+        }
         return p.env.get(k);
     }
     fn expr(p: *Parser, min: usize) anyerror!V {

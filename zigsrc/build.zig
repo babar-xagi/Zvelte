@@ -12,6 +12,10 @@ pub fn build(b: *std.Build) void {
         .strip = strip,
     });
 
+    mod.link_libc = true;
+    mod.linkSystemLibrary("python3-embed", .{ .use_pkg_config = .force });
+    mod.addCSourceFile(.{ .file = b.path("src/source/pyast.c"), .flags = &.{ "-std=c11", "-Wall" } });
+
     const exe = b.addExecutable(.{
         .name = "zvelte",
         .root_module = b.createModule(.{

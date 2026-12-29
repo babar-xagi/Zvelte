@@ -14,7 +14,7 @@ Choose the default [Rust implementation](src/summary.md) or the independent [Zig
 
 ## 🐍 Build a UI in Python
 
-**Zvelte 0.7.0** supports Python event handlers, reactive state, lists, components and async API calls. Try this `app.zvelte` with the PyPI wheel or the Rust CLI. The Zig compiler supports the earlier alert example.
+**Zvelte 0.7.0** supports Python event handlers, reactive state, lists, components and async API calls. Try this `app.zvelte` with the PyPI wheel or the Rust CLI. The [Zig source build](zigsrc/README.md) also supports this example.
 
 ```html
 <script lang="py">
@@ -83,7 +83,7 @@ Open the printed URL, usually [localhost on port 3000](http://127.0.0.1:3000/). 
 
 ### ⚡ Try the same example with Zig
 
-On Linux or WSL2, use Zig 0.17.1, a C toolchain and OpenSSL development headers (`libssl-dev` on Ubuntu). Stop the Rust dev server first to reuse its port. From the repository root run
+On Linux or WSL2, use Zig 0.17.1, a C toolchain, pkg-config, OpenSSL and CPython development headers (`pkg-config libssl-dev python3-dev` on Ubuntu). Stop the Rust dev server first to reuse its port. From the repository root run
 
 ```bash
 (cd zigsrc && zig build -Doptimize=ReleaseFast -Dstrip=true)
@@ -129,11 +129,38 @@ For optional native Rust, WebAssembly, streaming and routing, see the [example a
 
 ## 📊 What did the benchmarks show?
 
+### ⚡ Zig compiler update
+
+In [20 runs per app](benchmark/bun/ZIG_BUILDS.md), native Python parsing reduced median build times by 69–74% on five of six apps. The task list still needed CPython and showed little change. Browser assets matched byte for byte. [View the before and after charts](benchmark/bun/zig-builds.html).
+
+### Optimized Zig Zvelte vs Bun + Svelte
+
+In the [two-tool run](benchmark/bun/zig-vs-svelte/index.html), Zig had the lower median build time on all six apps. Reversing 1,000 keyed rows took 24.52 ms with Zig and 65.08 ms with Svelte. Svelte had the lower median for creating 1,000 and 5,000 rows, with overlapping p10–p90 ranges. The compiler optimization preserved the generated Zig browser assets byte for byte. See the [tables](benchmark/bun/zig-vs-svelte/REPORT.md) and [test method](benchmark/bun/zig-vs-svelte/README.md).
+
+### Earlier comparison of Rust Zvelte, Zig Zvelte and Bun + Svelte
+
+[Interactive frontend charts](benchmark/bun/index.html) · [Full measurements](benchmark/bun/REPORT.md) · [Reproduce on WSL2](benchmark/bun/README.md)
+
+Both Zvelte compilers built the same Python UI files. Bun 1.5.0 ran the official Svelte 5.61.0 toolchain. Browser updates ran in Chromium.
+
+| Median | Rust Zvelte | Zig Zvelte | Bun + Svelte |
+| --- | ---: | ---: | ---: |
+| Build the 300-cell grid | 3.58 ms | 16.43 ms | 520.23 ms |
+| Change all 300 values | 136.17 µs | 152.40 µs | 211.85 µs |
+| Create 1,000 rows | 23.21 ms | 22.21 ms | 20.88 ms |
+| Reverse 1,000 rows | 23.09 ms | 23.27 ms | 64.70 ms |
+| Edit a Python or JavaScript function | 32.91 ms | 30.25 ms | 62.76 ms |
+| Grid JavaScript after gzip | 1.51 KiB | 1.58 KiB | 16.71 KiB |
+
+The full-grid p10–p90 ranges overlap. All three kept every keyed row during reversal. Both Zvelte source builds kept the counter and original button through six compatible function edits. The Svelte component reset its counter with no page reload. The build commands perform different work. These are results from one machine.
+
+### Backend and full-stack comparison
+
 In the [four-way benchmark](benchmark/four/RESULTS.md), Zig Zvelte had the lowest HTTPS P95 in both 10-minute runs. Rust and Zig traded places in the short throughput tests. Rust used the least sampled server memory in the final run. All four apps preserved 1,000 keyed rows on reversal.
 
 [Download or open the interactive HTML locally](benchmark/zvelte-reflex-nextjs.html) for charts, request traces and source files. The [measurement guide](benchmark/four/README.md) explains the workload and limits.
 
-### Zvelte Python frontend vs official Svelte
+### Earlier Zvelte Python frontend vs official Svelte on Node
 
 The [six-app benchmark](benchmark/index.html) compares Rust source `47d8cfc` with Svelte 5.61.0 in Chromium on WSL2. Both kept every original keyed row during reversal. These are medians from ten fresh browser contexts per side.
 

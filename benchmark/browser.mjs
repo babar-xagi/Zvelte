@@ -8,7 +8,10 @@ import { setTimeout as pause } from 'node:timers/promises';
 import { once } from 'node:events';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-const sides=['zvelte','svelte'], apps=['counter','list','grid','tree','tasks','routes'];
+const match=process.argv.includes('--bun-match');
+const pair=match && process.argv.includes('--zig-only');
+const work=pair?'.work/bun-zig':match?'.work/bun-match':'.work';
+const sides=pair?['zig','svelte']:match?['zvelte','zig','svelte']:['zvelte','svelte'], apps=['counter','list','grid','tree','tasks','routes'];
 const smoke=process.argv.includes('--smoke');
 const scriptProbe=process.argv.includes('--probe-script');
 const releaseProbe=scriptProbe && process.argv.includes('--released');
@@ -18,12 +21,12 @@ if (releaseProbe || compareRelease) {
   assert(releaseBin,'Set ZVELTE_RELEASE_BIN to the installed 0.7.0 binary');
   assert.equal(execFileSync(releaseBin,['--version'],{encoding:'utf8'}).trim(),'zvelte version 0.7.0');
 }
-const folder=smoke?'.work':'data';
+const folder=match?(smoke?work:pair?'bun/zig-vs-svelte/data':'bun/data'):(smoke?'.work':'data');
 const save=(file,values)=>writeFileSync(folder+'/'+file+'.json', JSON.stringify(values,null,2)+'\n');
-const docs=JSON.parse(readFileSync('data/assets.json','utf8'));
+const docs=JSON.parse(readFileSync(match?folder+'/assets.json':'data/assets.json','utf8'));
 const artifacts = new Map();
 for (const {side,app,files} of scriptProbe?[]:docs) for (const file of files) {
-  const buf=readFileSync(`.work/${side}/${app}/dist/${file.path}`);
+  const buf=readFileSync(`${work}/${side}/${app}/dist/${file.path}`);
   assert.equal(createHash('sha256').update(buf).digest('hex'),file.sha256);
   artifacts.set([side,app,file.path].join('/'),buf);
 }
@@ -261,7 +264,7 @@ async function test(side,app,round,order) {
 }
 
 async function devTest(side,round,order,script=false) {
-  const z=side==='zvelte',dir=resolve('.work',side,'counter'),src=dir+'/App.'+side;
+  const z=side!=='svelte',dir=resolve(work,side,'counter'),src=dir+'/App.'+(z?'zvelte':'svelte');
   const original=readFileSync(src,'utf8');
   const source=script ? original.replace('count += 1','count += step()')
     .replace('</script>',(z?'def step():\n    return 1':'function step() { return 1; }')+'\n</script>')
@@ -274,8 +277,11 @@ async function devTest(side,round,order,script=false) {
   page.on('load',()=>loads++);
   if(script) writeFileSync(src,source);
   const start=performance.now();
-  const child=spawn(resolve(z?(releaseProbe?releaseBin:'../target/release/zvelte'):'node_modules/.bin/vite'),
-    z?['dev']:['--host','127.0.0.1','--port',String(port),'--strictPort'],{cwd:dir,detached:true});
+  const binary=side==='zig'?'../zigsrc/zig-out/bin/zvelte':releaseProbe?releaseBin:'../target/release/zvelte';
+  const command=z?[resolve(binary),'dev']:[
+    ...(match?['bun','--bun',resolve('node_modules/vite/bin/vite.js')]:[resolve('node_modules/.bin/vite')]),
+    '--host','127.0.0.1','--port',String(port),'--strictPort'];
+  const child=spawn(command[0],command.slice(1),{cwd:dir,detached:true});
   const closed=once(child,'close');
   for(const stream of [child.stdout,child.stderr]) stream.on('data',b=>logs+=b);
   try {
@@ -367,7 +373,36 @@ async function gridProbe(){
   save('grid-probe',readings);
 }
 try {
-  if(compareRelease) {
+  if(match) {
+    const orders=pair?['01','10']:['012','120','201','210','102','021'];
+    const sequence=(i)=>[...orders[(i+orders.length)%orders.length]].map(k=>sides[k]);
+    // All selected tools run in each block. Rotate apps as well as tool order.
+    if(!process.argv.includes('--only-dev')){
+      for(let round=smoke?0:-1;round<(smoke?1:12);round++){
+        for(let j=0;j<apps.length;j++){
+          const i=(j+round+apps.length)%apps.length, app=apps[i];
+          for(const [order,side] of sequence(round+i).entries()){
+            console.log('page',round,side,app);
+            const row=await test(side,app,round,order);
+            if(round>=0) results.push(row);
+          }
+        }
+        save('browser',results);
+      }
+      await gridProbe();
+    }
+    for(let round=smoke?0:-1;round<(smoke?1:6);round++){
+      for(const script of [false,true]){
+        for(const [order,side] of sequence(round+Number(script)).entries()){
+          console.log('dev',round,side,script?'script':'text');
+          const row=await devTest(side,round,order,script);
+          if(round>=0)dev.push({...row,script});
+        }
+      }
+      save('dev',dev);
+    }
+    save('browser-meta',{...meta,end:new Date().toISOString()});
+  } else if(compareRelease) {
     const tools=['wheel',...sides];
     const orders=['012','120','201','210','102','021'];
     for(let round=-1;round<12;round++) {

@@ -36,11 +36,11 @@ main {
 
 ## 🐍 1. Script Blocks & Execution Contexts
 
-See the [Python frontend guide](PYTHON_FRONTEND.md) for the Rust source build, migration rules and limitations. Zvelte 0.7.0 includes this compiler. Zig supports the earlier alert example.
+See the [Python frontend guide](PYTHON_FRONTEND.md) for the Rust and Zig source builds, migration rules and limitations. The PyPI 0.7.0 wheel ships the Rust compiler.
 
 | Script Tag | Language | Execution Context | Description |
 |---|---|---|---|
-| `<script lang="py">` | Python subset | Inferred | Rust compiles UI blocks to browser JavaScript. Backend imports and script-only modules retain server inference. |
+| `<script lang="py">` | Python subset | Inferred | Rust and Zig compile UI blocks to browser JavaScript. Backend imports and script-only modules retain server inference. |
 | `<script lang="python">` | Python | Server | CPython worker, except simple alert-only handlers. |
 | `<script lang="py" context="client">` | Python subset | Client | Compile the entire block for the browser. |
 | `<script>` | JavaScript | Client | Browser-side client script. |
@@ -63,7 +63,7 @@ The [click example](../examples/12-python-alert/app.zvelte) runs entirely in the
 
 The Rust and Zig compilers recognize a block of `def` functions with zero or one parameter and one or more indented `alert(...)` calls per function. Use single- or double-quoted strings, the parameter, or a combination joined by `+`. A trailing semicolon is optional. The browser receives JavaScript and needs no Python runtime or network call for the alert.
 
-Keep API functions in a separate `<script context="server">` block. The Rust source build also supports [stateful Python handlers](PYTHON_FRONTEND.md). Explicit `context="client"` selects the browser compiler and reports unsupported Python at build time.
+Keep API functions in a separate `<script context="server">` block. Both source builds support [stateful Python handlers](PYTHON_FRONTEND.md). Explicit `context="client"` selects the browser compiler and reports unsupported Python at build time.
 
 ### Safe Automatic State Extraction
 Top-level literal assignments in `<script lang="python">` (e.g., `name = "Babar"`, `count = 0`, `flag = True`, `items = ["a", "b"]`) automatically become client reactive state.

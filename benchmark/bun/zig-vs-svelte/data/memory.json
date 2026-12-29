@@ -1,0 +1,506 @@
+[
+  {
+    "app": "counter",
+    "side": "zig",
+    "order": 0,
+    "round": 0,
+    "kib": 8436
+  },
+  {
+    "app": "counter",
+    "side": "svelte",
+    "order": 1,
+    "round": 0,
+    "kib": 205608
+  },
+  {
+    "app": "list",
+    "side": "svelte",
+    "order": 0,
+    "round": 0,
+    "kib": 204992
+  },
+  {
+    "app": "list",
+    "side": "zig",
+    "order": 1,
+    "round": 0,
+    "kib": 8472
+  },
+  {
+    "app": "grid",
+    "side": "zig",
+    "order": 0,
+    "round": 0,
+    "kib": 8992
+  },
+  {
+    "app": "grid",
+    "side": "svelte",
+    "order": 1,
+    "round": 0,
+    "kib": 241436
+  },
+  {
+    "app": "tree",
+    "side": "svelte",
+    "order": 0,
+    "round": 0,
+    "kib": 238732
+  },
+  {
+    "app": "tree",
+    "side": "zig",
+    "order": 1,
+    "round": 0,
+    "kib": 8700
+  },
+  {
+    "app": "tasks",
+    "side": "zig",
+    "order": 0,
+    "round": 0,
+    "kib": 14940
+  },
+  {
+    "app": "tasks",
+    "side": "svelte",
+    "order": 1,
+    "round": 0,
+    "kib": 215500
+  },
+  {
+    "app": "routes",
+    "side": "svelte",
+    "order": 0,
+    "round": 0,
+    "kib": 404548
+  },
+  {
+    "app": "routes",
+    "side": "zig",
+    "order": 1,
+    "round": 0,
+    "kib": 8436
+  },
+  {
+    "app": "list",
+    "side": "zig",
+    "order": 0,
+    "round": 1,
+    "kib": 8268
+  },
+  {
+    "app": "list",
+    "side": "svelte",
+    "order": 1,
+    "round": 1,
+    "kib": 204732
+  },
+  {
+    "app": "grid",
+    "side": "svelte",
+    "order": 0,
+    "round": 1,
+    "kib": 242576
+  },
+  {
+    "app": "grid",
+    "side": "zig",
+    "order": 1,
+    "round": 1,
+    "kib": 9036
+  },
+  {
+    "app": "tree",
+    "side": "zig",
+    "order": 0,
+    "round": 1,
+    "kib": 8608
+  },
+  {
+    "app": "tree",
+    "side": "svelte",
+    "order": 1,
+    "round": 1,
+    "kib": 238932
+  },
+  {
+    "app": "tasks",
+    "side": "svelte",
+    "order": 0,
+    "round": 1,
+    "kib": 220264
+  },
+  {
+    "app": "tasks",
+    "side": "zig",
+    "order": 1,
+    "round": 1,
+    "kib": 15100
+  },
+  {
+    "app": "routes",
+    "side": "zig",
+    "order": 0,
+    "round": 1,
+    "kib": 8352
+  },
+  {
+    "app": "routes",
+    "side": "svelte",
+    "order": 1,
+    "round": 1,
+    "kib": 402048
+  },
+  {
+    "app": "counter",
+    "side": "svelte",
+    "order": 0,
+    "round": 1,
+    "kib": 205444
+  },
+  {
+    "app": "counter",
+    "side": "zig",
+    "order": 1,
+    "round": 1,
+    "kib": 8220
+  },
+  {
+    "app": "grid",
+    "side": "zig",
+    "order": 0,
+    "round": 2,
+    "kib": 9028
+  },
+  {
+    "app": "grid",
+    "side": "svelte",
+    "order": 1,
+    "round": 2,
+    "kib": 236968
+  },
+  {
+    "app": "tree",
+    "side": "svelte",
+    "order": 0,
+    "round": 2,
+    "kib": 241764
+  },
+  {
+    "app": "tree",
+    "side": "zig",
+    "order": 1,
+    "round": 2,
+    "kib": 8704
+  },
+  {
+    "app": "tasks",
+    "side": "zig",
+    "order": 0,
+    "round": 2,
+    "kib": 15060
+  },
+  {
+    "app": "tasks",
+    "side": "svelte",
+    "order": 1,
+    "round": 2,
+    "kib": 218532
+  },
+  {
+    "app": "routes",
+    "side": "svelte",
+    "order": 0,
+    "round": 2,
+    "kib": 397340
+  },
+  {
+    "app": "routes",
+    "side": "zig",
+    "order": 1,
+    "round": 2,
+    "kib": 8332
+  },
+  {
+    "app": "counter",
+    "side": "zig",
+    "order": 0,
+    "round": 2,
+    "kib": 8224
+  },
+  {
+    "app": "counter",
+    "side": "svelte",
+    "order": 1,
+    "round": 2,
+    "kib": 205388
+  },
+  {
+    "app": "list",
+    "side": "svelte",
+    "order": 0,
+    "round": 2,
+    "kib": 209584
+  },
+  {
+    "app": "list",
+    "side": "zig",
+    "order": 1,
+    "round": 2,
+    "kib": 8240
+  },
+  {
+    "app": "tree",
+    "side": "zig",
+    "order": 0,
+    "round": 3,
+    "kib": 8680
+  },
+  {
+    "app": "tree",
+    "side": "svelte",
+    "order": 1,
+    "round": 3,
+    "kib": 241220
+  },
+  {
+    "app": "tasks",
+    "side": "svelte",
+    "order": 0,
+    "round": 3,
+    "kib": 216208
+  },
+  {
+    "app": "tasks",
+    "side": "zig",
+    "order": 1,
+    "round": 3,
+    "kib": 15060
+  },
+  {
+    "app": "routes",
+    "side": "zig",
+    "order": 0,
+    "round": 3,
+    "kib": 8328
+  },
+  {
+    "app": "routes",
+    "side": "svelte",
+    "order": 1,
+    "round": 3,
+    "kib": 392656
+  },
+  {
+    "app": "counter",
+    "side": "svelte",
+    "order": 0,
+    "round": 3,
+    "kib": 202880
+  },
+  {
+    "app": "counter",
+    "side": "zig",
+    "order": 1,
+    "round": 3,
+    "kib": 8324
+  },
+  {
+    "app": "list",
+    "side": "zig",
+    "order": 0,
+    "round": 3,
+    "kib": 8296
+  },
+  {
+    "app": "list",
+    "side": "svelte",
+    "order": 1,
+    "round": 3,
+    "kib": 208724
+  },
+  {
+    "app": "grid",
+    "side": "svelte",
+    "order": 0,
+    "round": 3,
+    "kib": 239008
+  },
+  {
+    "app": "grid",
+    "side": "zig",
+    "order": 1,
+    "round": 3,
+    "kib": 9084
+  },
+  {
+    "app": "tasks",
+    "side": "zig",
+    "order": 0,
+    "round": 4,
+    "kib": 15084
+  },
+  {
+    "app": "tasks",
+    "side": "svelte",
+    "order": 1,
+    "round": 4,
+    "kib": 218148
+  },
+  {
+    "app": "routes",
+    "side": "svelte",
+    "order": 0,
+    "round": 4,
+    "kib": 403404
+  },
+  {
+    "app": "routes",
+    "side": "zig",
+    "order": 1,
+    "round": 4,
+    "kib": 8304
+  },
+  {
+    "app": "counter",
+    "side": "zig",
+    "order": 0,
+    "round": 4,
+    "kib": 8400
+  },
+  {
+    "app": "counter",
+    "side": "svelte",
+    "order": 1,
+    "round": 4,
+    "kib": 204988
+  },
+  {
+    "app": "list",
+    "side": "svelte",
+    "order": 0,
+    "round": 4,
+    "kib": 207276
+  },
+  {
+    "app": "list",
+    "side": "zig",
+    "order": 1,
+    "round": 4,
+    "kib": 8416
+  },
+  {
+    "app": "grid",
+    "side": "zig",
+    "order": 0,
+    "round": 4,
+    "kib": 9036
+  },
+  {
+    "app": "grid",
+    "side": "svelte",
+    "order": 1,
+    "round": 4,
+    "kib": 240032
+  },
+  {
+    "app": "tree",
+    "side": "svelte",
+    "order": 0,
+    "round": 4,
+    "kib": 240792
+  },
+  {
+    "app": "tree",
+    "side": "zig",
+    "order": 1,
+    "round": 4,
+    "kib": 8652
+  },
+  {
+    "app": "routes",
+    "side": "zig",
+    "order": 0,
+    "round": 5,
+    "kib": 8472
+  },
+  {
+    "app": "routes",
+    "side": "svelte",
+    "order": 1,
+    "round": 5,
+    "kib": 406404
+  },
+  {
+    "app": "counter",
+    "side": "svelte",
+    "order": 0,
+    "round": 5,
+    "kib": 208804
+  },
+  {
+    "app": "counter",
+    "side": "zig",
+    "order": 1,
+    "round": 5,
+    "kib": 8436
+  },
+  {
+    "app": "list",
+    "side": "zig",
+    "order": 0,
+    "round": 5,
+    "kib": 8388
+  },
+  {
+    "app": "list",
+    "side": "svelte",
+    "order": 1,
+    "round": 5,
+    "kib": 206984
+  },
+  {
+    "app": "grid",
+    "side": "svelte",
+    "order": 0,
+    "round": 5,
+    "kib": 239748
+  },
+  {
+    "app": "grid",
+    "side": "zig",
+    "order": 1,
+    "round": 5,
+    "kib": 9064
+  },
+  {
+    "app": "tree",
+    "side": "zig",
+    "order": 0,
+    "round": 5,
+    "kib": 8652
+  },
+  {
+    "app": "tree",
+    "side": "svelte",
+    "order": 1,
+    "round": 5,
+    "kib": 241400
+  },
+  {
+    "app": "tasks",
+    "side": "svelte",
+    "order": 0,
+    "round": 5,
+    "kib": 216212
+  },
+  {
+    "app": "tasks",
+    "side": "zig",
+    "order": 1,
+    "round": 5,
+    "kib": 15092
+  }
+]

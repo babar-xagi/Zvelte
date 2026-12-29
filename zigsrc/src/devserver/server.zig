@@ -1,3 +1,4 @@
+const Cache = @import("../compiler/incremental.zig").Cache;
 const ws = @import("websocket.zig");
 const std = @import("std");
 const Allocator = std.mem.Allocator;
@@ -33,6 +34,7 @@ pub const DevServer = struct {
     entry_file: []const u8,
     watch_paths: std.ArrayList([]const u8) = .empty,
     hot_reload: bool = true,
+    cache: Cache,
     build_version: u64 = 1,
     reload_clients: std.ArrayList(net.Stream) = .empty,
 
@@ -74,6 +76,7 @@ pub const DevServer = struct {
             .project_dir_path = try allocator.dupe(u8, project_dir_path),
             .host = try allocator.dupe(u8, host),
             .port = active_port,
+            .cache = Cache.init(allocator),
             .server = active_server,
             .python_executable = py_exe,
             .entry_file = entry_file,
@@ -83,6 +86,7 @@ pub const DevServer = struct {
     }
 
     pub fn deinit(self: *DevServer) void {
+        self.cache.deinit();
         self.stopWorker();
         for (self.reload_clients.items) |client| client.close(self.io);
         self.reload_clients.deinit(self.allocator);
@@ -173,7 +177,7 @@ pub const DevServer = struct {
             std.debug.print("Invalid app.toml: {s}\n", .{@errorName(err)});
             return;
         };
-        if (codegen.buildConfigured(ca, self.io, self.project_dir_path, ".zvelte/dev", &cfg)) |res| {
+        if (codegen.buildCached(ca, self.io, self.project_dir_path, ".zvelte/dev", &cfg, &self.cache, self.build_version + 1)) |res| {
             const exe = try self.allocator.dupe(u8, cfg.python.executable);
             const entry = try self.allocator.dupe(u8, cfg.project.entry);
             self.allocator.free(self.python_executable);
@@ -190,13 +194,16 @@ pub const DevServer = struct {
                 last_mtimes.* = try self.allocator.dupe(i128, updated);
             }
             self.build_version += 1;
+            const notice = try std.fmt.allocPrint(ca, "data: {s}\n\n", .{self.cache.patch orelse "reload"});
+            std.debug.print("  reused {d}/{d} parses, {s}\n", .{ self.cache.parsed.hits, res.component_count, if (self.cache.patch != null) @as([]const u8, "hot patch") else "full reload" });
             for (self.reload_clients.items) |client| {
                 var stream = client;
-                writeStream(&stream, self.io, "data: reload\n\n");
+                writeStream(&stream, self.io, notice);
                 stream.close(self.io);
             }
             self.reload_clients.clearRetainingCapacity();
             self.uses_routing = res.uses_routing;
+            if (self.cache.patch != null) return;
             self.worker_mutex.lockUncancelable(self.io);
             defer self.worker_mutex.unlock(self.io);
             self.stopWorker();
@@ -218,7 +225,7 @@ pub const DevServer = struct {
         {
             var build_arena = std.heap.ArenaAllocator.init(self.allocator);
             defer build_arena.deinit();
-            const init_res = try codegen.buildConfigured(build_arena.allocator(), self.io, self.project_dir_path, ".zvelte/dev", config);
+            const init_res = try codegen.buildCached(build_arena.allocator(), self.io, self.project_dir_path, ".zvelte/dev", config, &self.cache, self.build_version);
             self.uses_routing = init_res.uses_routing;
             self.python_child = if (init_res.worker_bytes > 0) self.spawnWorker() else null;
             if (init_res.watch_paths.len > 0) {
@@ -248,7 +255,7 @@ pub const DevServer = struct {
 
         while (max_requests == null or req_count < max_requests.?) {
             const now = Io.Clock.Timestamp.now(self.io, .awake);
-            if (self.hot_reload and last_poll.durationTo(now).raw.nanoseconds >= 50 * std.time.ns_per_ms) {
+            if (self.hot_reload and last_poll.durationTo(now).raw.nanoseconds >= 16 * std.time.ns_per_ms) {
                 try self.checkAndReload(&last_mtimes);
                 last_poll = Io.Clock.Timestamp.now(self.io, .awake);
             }
@@ -258,7 +265,7 @@ pub const DevServer = struct {
                 .events = std.posix.POLL.IN,
                 .revents = 0,
             }};
-            const ready = std.posix.poll(&pfds, 25) catch 0;
+            const ready = std.posix.poll(&pfds, 16) catch 0;
             if (ready == 0) continue;
 
             var stream = self.server.accept(self.io) catch |err| {
@@ -458,7 +465,14 @@ pub const DevServer = struct {
         const cwd = Dir.cwd();
         const dev_dir_path = try Dir.path.join(alloc, &.{ self.project_dir_path, ".zvelte/dev" });
 
-        if (std.mem.eql(u8, path, "/__zvelte_version")) {
+        if (self.hot_reload and std.mem.eql(u8, path, "/__zvelte_handlers.js")) {
+            const request = try std.fmt.allocPrint(alloc, "GET /__zvelte_handlers.js?v={d} ", .{self.build_version});
+            if (!std.mem.startsWith(u8, req_str, request)) return writeStream(stream, self.io, "HTTP/1.1 409 Conflict\r\nConnection: close\r\n\r\n");
+            const body = try std.fmt.allocPrint(alloc, "window.__zvelteInstall({d},[{s}]);", .{ self.build_version, try std.mem.join(alloc, ",", self.cache.live.factories.items) });
+            const hdr = try std.fmt.allocPrint(alloc, "HTTP/1.1 200 OK\r\nContent-Type: application/javascript\r\nCache-Control: no-store\r\nContent-Length: {d}\r\nConnection: close\r\n\r\n", .{body.len});
+            writeStream(stream, self.io, hdr);
+            writeStream(stream, self.io, body);
+        } else if (std.mem.eql(u8, path, "/__zvelte_version")) {
             const body = try std.fmt.allocPrint(alloc, "{d}", .{self.build_version});
             const hdr = try std.fmt.allocPrint(alloc, "HTTP/1.1 200 OK\r\nContent-Type: text/plain; charset=utf-8\r\nCache-Control: no-store\r\nContent-Length: {d}\r\nConnection: close\r\n\r\n", .{body.len});
             writeStream(stream, self.io, hdr);
@@ -474,19 +488,12 @@ pub const DevServer = struct {
             if (cwd.readFileAlloc(self.io, hp, alloc, .unlimited)) |content_raw| {
                 var content: []const u8 = content_raw;
                 if (self.hot_reload) {
-                    if (std.mem.find(u8, content_raw, "</body>")) |pos| {
-                        const reload_script = try std.fmt.allocPrint(alloc,
-                            \\  <script>(function(){{
-                            \\    const version="{d}";
-                            \\    if(window.EventSource){{
-                            \\      const events=new EventSource("/__zvelte_reload?v="+version);
-                            \\      events.onmessage=()=>{{events.close();location.reload()}};
-                            \\      window.addEventListener("pagehide",()=>events.close(),{{once:true}});
-                            \\    }} else setInterval(()=>fetch("/__zvelte_version").then(r=>r.text()).then(v=>{{if(v!==version)location.reload()}}).catch(()=>{{}}),500);
-                            \\  }})();</script>
-                            \\</body>
-                        , .{self.build_version});
-                        content = try std.fmt.allocPrint(alloc, "{s}{s}{s}", .{ content_raw[0..pos], reload_script, content_raw[pos + 7 ..] });
+                    const styled = try std.mem.replaceOwned(u8, alloc, content_raw, "<style>", "<style data-zvelte-dev>");
+                    if (std.mem.find(u8, styled, "<script src=")) |pos| {
+                        const texts = try std.json.Stringify.valueAlloc(alloc, self.cache.live.texts.items, .{});
+                        const escaped = try std.mem.replaceOwned(u8, alloc, texts, "<", "\\u003c");
+                        const handlers = if (self.cache.live.factories.items.len == 0) "" else try std.fmt.allocPrint(alloc, "<script src=\"/__zvelte_handlers.js?v={d}\"></script>", .{self.build_version});
+                        content = try std.fmt.allocPrint(alloc, "{s}<script>{s}({d},{s});</script>{s}{s}", .{ styled[0..pos], @embedFile("hot.js"), self.build_version, escaped, handlers, styled[pos..] });
                     }
                 }
                 const hdr = try std.fmt.allocPrint(alloc, "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nCache-Control: no-store\r\nContent-Length: {d}\r\nConnection: close\r\n\r\n", .{content.len});

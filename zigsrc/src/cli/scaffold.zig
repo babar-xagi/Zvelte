@@ -53,10 +53,18 @@ pub fn getAppTomlTemplate(alloc: std.mem.Allocator, project_name: []const u8) ![
 }
 
 pub const app_zvelte_template =
-    \\<script lang="python">
-    \\name = "Babar"
-    \\count = 0
+    \\<script lang="py">
+    \\    name = "Babar"
+    \\    count = 0
     \\
+    \\    def increment():
+    \\        count += 1
+    \\
+    \\    def reset():
+    \\        count = 0
+    \\</script>
+    \\
+    \\<script context="server">
     \\def greeting(user):
     \\    return f"Hello {user}! Greetings from Python server."
     \\
@@ -69,10 +77,10 @@ pub const app_zvelte_template =
     \\    <p>{greeting(name)}</p>
     \\
     \\    <div class="card">
-    \\        <button click={count++}>
+    \\        <button onclick={increment}>
     \\            Clicked {count} times
     \\        </button>
-    \\        <button click={count = 0}>
+    \\        <button onclick={reset}>
     \\            Reset
     \\        </button>
     \\    </div>

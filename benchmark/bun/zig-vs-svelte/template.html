@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Zig Zvelte vs Bun + Svelte | Frontend benchmark</title>
+<style>@@css@@</style></head>
+<body id="top">
+<header><div class="wrap">
+<div class="top"><b><i></i> ZVELTE &nbsp;/&nbsp; ENGINEERING</b><span>@@date@@ &nbsp;·&nbsp; WSL2</span></div>
+<div class="lead"><div><small>OPTIMIZED ZIG BUILD &nbsp; / &nbsp; SIX MATCHED APPS</small>
+<h1>Zig Zvelte <span>vs</span> Bun + Svelte</h1>
+<p>@@summary@@</p></div>
+<div class="record"><b>Measured with</b><br>@@version@@</div></div>
+<div class="high">
+<article>Build the 300-cell grid · ms<b>@@buildgrid@@</b></article>
+<article>Reverse 1,000 rows · ms<b>@@reverse@@</b></article>
+<article>Update all 300 cells · µs<b>@@grid@@</b></article>
+</div>
+<p class="order">Medians in Zig Zvelte / Bun + Svelte order · Lower is better</p>
+</div></header>
+<nav class="wrap">@@nav@@<a href="#method">Method</a></nav>
+<div class="toolbar"><div class="wrap tools">
+<div class="legend"><b class="zig">Zig Zvelte</b><b class="svelte">Bun + Svelte</b></div>
+<div class="buttons"><button aria-pressed="true" id="median">Median</button><button aria-pressed="false" id="spread">P10–P90</button><button id="download">↓ CSV</button></div>
+</div></div>
+<main class="wrap">
+<p class="guide" id="guide" aria-live="polite">Each chart starts at zero on its own scale. Percentages compare medians with the higher value. Overlapping ranges call for caution.</p>
+@@sections@@
+<section id="method"><small>REPRODUCIBILITY</small><h2>Method &amp; limits</h2><p>@@method@@</p>
+<p>Each tool ran first in half of its trials. One warm-up was discarded for every workload. Browser values summarize each fresh context before taking medians across contexts. All timing bands use linearly interpolated percentiles. There is one size measurement per output. The browser received static assets from the same local server with caching disabled.</p>
+<nav><a href="README.md">Run instructions</a><a href="REPORT.md">Markdown</a><a href="data/environment.json">Input hashes</a><a href="data/builds.json">Builds</a><a href="data/memory.json">Peak RSS</a><a href="data/browser.json">Browser</a><a href="data/dev.json">HMR</a><a href="data/assets.json">Assets</a><a href="data/grid-probe.json">DOM probe</a><a href="#top">Back to top ↑</a></nav>
+</section></main>
+<script>
+const median=document.querySelector('#median'),spread=document.querySelector('#spread'),guide=document.querySelector('#guide');
+const copy=guide.textContent;
+function mode(range){
+ document.body.classList.toggle('spread',range);
+ median.setAttribute('aria-pressed',String(!range));spread.setAttribute('aria-pressed',String(range));
+ guide.textContent=range?'Lines show P10–P90. The narrow tick marks the median. File sizes have one measurement.':copy;
+}
+spread.onclick=()=>mode(true);median.onclick=()=>mode(false);
+document.querySelector('#download').onclick=()=>{
+ const href=URL.createObjectURL(new Blob([@@csv@@],{type:'text/csv;charset=utf-8'}));
+ const a=document.createElement('a');a.href=href;a.download='zig-zvelte-vs-bun-svelte.csv';a.click();setTimeout(()=>URL.revokeObjectURL(href),1000);
+}
+</script></body></html>

@@ -91,7 +91,7 @@ pub fn js(a: Alloc, s: Str, lines: []const Map) !struct { code: []u8, lines: []M
     var gap = false;
     var prev: u8 = 0;
     var start = true;
-    const helpers = [_]Str{ "__safeUrl", "__sanitizeHtml", "__zvelte_transition" };
+    const helpers = [_]Str{ "__safeUrl", "__sanitizeHtml", "__zvelte_transition", "__leaf", "__attr", "__series", "__view", "__watch" };
     var omit: [helpers.len]bool = undefined;
     for (helpers, 0..) |h, k| omit[k] = std.mem.count(u8, s, h) == 1;
     outer: while (i < s.len) {

@@ -1,3 +1,4 @@
+const hot = @import("incremental.zig");
 const std = @import("std");
 const Io = std.Io;
 const ast = @import("../source/ast.zig");
@@ -61,10 +62,12 @@ pub fn buildProject(
 }
 
 pub fn buildConfigured(alloc: std.mem.Allocator, io: Io, project_dir_path: []const u8, output_dir_name: []const u8, config: *const cfg_types.AppConfig) !BuildResult {
+    return buildCached(alloc, io, project_dir_path, output_dir_name, config, null, 0);
+}
+pub fn buildCached(alloc: std.mem.Allocator, io: Io, project_dir_path: []const u8, output_dir_name: []const u8, config: *const cfg_types.AppConfig, cache: ?*hot.Cache, version: u64) !BuildResult {
     const cwd = Io.Dir.cwd();
     const manifest = try Io.Dir.path.join(alloc, &.{ project_dir_path, output_dir_name, ".zvelte-build" });
-    cwd.deleteFile(io, manifest) catch |err| if (err != error.FileNotFound) return err;
-    const graph = try components.loadComponentGraph(alloc, io, project_dir_path, config.project.entry);
+    var graph = try components.loadCached(alloc, io, project_dir_path, config.project.entry, if (cache) |c| &c.parsed else null);
     const watch_paths = try graph.watchPaths(alloc);
 
     for (graph.components) |loaded| {
@@ -76,6 +79,25 @@ pub fn buildConfigured(alloc: std.mem.Allocator, io: Io, project_dir_path: []con
 
     const out_dir_path = try Io.Dir.path.join(alloc, &.{ project_dir_path, output_dir_name });
     try cwd.createDirPath(io, out_dir_path);
+
+    var pending = hot.Snapshot.init(if (cache) |c| c.parsed.entries.allocator else alloc);
+    errdefer pending.arena.deinit();
+    if (cache) |c| {
+        try pending.prepare(&graph, config);
+        if (pending.active and c.live.active and !config.build.source_maps and !std.mem.eql(u8, config.tailwind.mode, "cli") and !std.mem.eql(u8, config.unocss.mode, "cli") and std.mem.eql(u8, pending.config, c.live.config) and std.mem.eql(u8, pending.signature, c.live.signature)) {
+            if (c.live.result) |prev| reuse: {
+                for ([_][]const u8{ "index.html", prev.js_filename, ".zvelte-build" }) |file| {
+                    cwd.access(io, try Io.Dir.path.join(alloc, &.{ out_dir_path, file }), .{}) catch break :reuse;
+                }
+                try c.commit(pending, prev, c.live.js, null, version);
+                var restored = c.live.result.?;
+                restored.watch_paths = watch_paths;
+                return restored;
+            }
+        }
+        c.live.result = null;
+    }
+    cwd.deleteFile(io, manifest) catch |err| if (err != error.FileNotFound) return err;
 
     var wasm_parts: std.ArrayList([]const u8) = .empty;
     for (graph.components) |loaded| {
@@ -230,7 +252,7 @@ pub fn buildConfigured(alloc: std.mem.Allocator, io: Io, project_dir_path: []con
 
     const metadata = try std.fmt.allocPrint(alloc, "zvelte-v1\n{s}\n{}\n{}\n{}\n{}\n", .{ js_name, worker_bytes > 0, wasm_bytes > 0, routing, !has_native or native_bytes > 0 });
     try cwd.writeFile(io, .{ .sub_path = manifest, .data = metadata });
-    return .{
+    const result = BuildResult{
         .output_dir = output_dir_name,
         .js_filename = js_name,
         .html_bytes = final_html.len,
@@ -246,6 +268,8 @@ pub fn buildConfigured(alloc: std.mem.Allocator, io: Io, project_dir_path: []con
         .uses_routing = routing,
         .watch_paths = watch_paths,
     };
+    if (cache) |c| try c.commit(pending, result, final_js, final_html, version);
+    return result;
 }
 
 fn usesRouter(graph: *const components.ResolvedComponentGraph) bool {

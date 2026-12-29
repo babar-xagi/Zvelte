@@ -1,4 +1,5 @@
 const std = @import("std");
+const py = @import("python.zig");
 const ast = @import("ast.zig");
 
 pub const ParseError = error{
@@ -182,7 +183,13 @@ pub const Parser = struct {
             }
         }
 
+        var python_client = false;
         for (scripts.items) |*script| {
+            if (script.implicit_py and root_nodes.items.len != 0) script.context = .client;
+            if (script.lang == .python and script.context == .client) {
+                python_client = true;
+                continue;
+            }
             try self.extractScriptDeclarations(
                 &imports,
                 &props,
@@ -193,6 +200,7 @@ pub const Parser = struct {
             );
         }
 
+        if (python_client) try py.compile(self.alloc, scripts.items, &imports, &props, &states, &derived, root_nodes.items);
         return .{
             .scripts = scripts.items,
             .imports = imports.items,
@@ -210,6 +218,7 @@ pub const Parser = struct {
         const start_col = self.col;
         self.advanceBytes("<script".len);
 
+        var short_py = false;
         var lang: ?ast.ScriptLang = null;
         var context: ?ast.ScriptContext = null;
 
@@ -240,6 +249,7 @@ pub const Parser = struct {
                         if (self.peek() == q) _ = self.advanceByte();
 
                         if (std.mem.eql(u8, attr_name, "lang")) {
+                            short_py = std.mem.eql(u8, val, "py");
                             lang = ast.ScriptLang.fromStr(val);
                         } else if (std.mem.eql(u8, attr_name, "context")) {
                             context = ast.ScriptContext.fromStr(val);
@@ -273,14 +283,14 @@ pub const Parser = struct {
 
         if (resolved_lang == .python and (context == null or context == .client)) {
             if (try self.pythonAlertHandlers(trimAscii(raw_body))) |js| {
-                return .{ .lang = .js, .context = .client, .code = js, .line = start_line, .col = start_col };
+                return .{ .lang = .js, .compiled_python = true, .context = .client, .code = js, .line = start_line, .col = start_col };
             }
-            if (context == .client) return ParseError.UnsupportedPythonClient;
         }
         return .{
             .lang = resolved_lang,
             .context = resolved_ctx,
-            .code = trimAscii(raw_body),
+            .implicit_py = short_py and context == null and !py.serverImport(raw_body),
+            .code = if (resolved_lang == .python) try py.dedent(self.alloc, raw_body) else trimAscii(raw_body),
             .line = start_line,
             .col = start_col,
         };
@@ -1501,4 +1511,68 @@ test "Python alert handlers stay in the browser and respect explicit server cont
     try std.testing.expect(std.mem.find(u8, comp.scripts[0].code, "window.alert('Welcome to Svelte!');") != null);
     try std.testing.expect(comp.scripts[1].context == .server and comp.scripts[2].context == .server);
     try std.testing.expectError(ParseError.UnsupportedPythonClient, parseComponent(alloc, "<script lang='py' context='client'>def show():\n  alert(secret)</script>"));
+}
+
+test "Python UI resolves parameters and loops before JS generation" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const comp = try parseComponent(arena.allocator(),
+        \\<script lang="py">
+        \\    count = 0
+        \\    def total(count):
+        \\        value = 0
+        \\        for i in range(1,count):
+        \\            value += i
+        \\        return value
+        \\    def compute():
+        \\        count = total(6)
+        \\</script><button onclick={compute}>{count}</button>
+    );
+    const sc = comp.scripts[0];
+    try std.testing.expect(sc.context == .client and sc.compiled_python);
+    try std.testing.expect(std.mem.find(u8, sc.code, "state.count = total(6)") != null);
+    try std.testing.expect(std.mem.find(u8, sc.code, "__end=count") != null);
+    try std.testing.expect(std.mem.find(u8, sc.code, "state.value") == null);
+    try std.testing.expect(std.mem.find(u8, sc.code, "__py_range") == null);
+}
+test "Python keeps server modules private and rejects invalid browser names" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    for ([_][]const u8{ "import os", "class Widget: pass", "def f(): return missing", "def update(): pass", "x = derived(1)\ndef change(): x = 2", "count = 9007199254740993" }) |bad| {
+        try std.testing.expectError(ParseError.UnsupportedPythonClient, parseComponent(a, try std.mem.concat(a, u8, &.{ "<script lang='py' context='client'>", bad, "</script><p>Test</p>" })));
+    }
+    for ([_][]const u8{ "<script lang='py'>def api(): return 3</script>", "<script lang='py'>import os</script><p>Backend</p>", "<script lang='python'>def api(): return 3</script><p>Backend</p>" }) |src| {
+        const comp = try parseComponent(a, src);
+        try std.testing.expect(comp.scripts[0].context == .server);
+    }
+}
+test "Python derived filtered count emits only required helpers" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const comp = try parseComponent(arena.allocator(), "<script lang='py'>rows = []\nn = derived(len([row for row in rows if not row.done]))</script><p>{n}</p>");
+    try std.testing.expectEqualStrings("__py_count(rows,\"done\",false)", comp.derived[0].expression);
+    try std.testing.expectEqual(@as(usize, 1), std.mem.count(u8, comp.scripts[0].code, "function __py_truth("));
+    try std.testing.expect(std.mem.find(u8, comp.scripts[0].code, "__py_mul") == null);
+}
+
+test "native modules and CPython fallback resolve names across scripts" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const comp = try parseComponent(a,
+        \\<script lang="py">
+        \\count = 0
+        \\def inc(n):
+        \\    count += double(n)
+        \\</script>
+        \\<script lang="py">
+        \\def double(n: int):
+        \\    return n * 2
+        \\</script>
+        \\<button onclick={inc(2)}>{count if count else 0}</button>
+    );
+    try std.testing.expect(std.mem.find(u8, comp.scripts[0].code, "state.count += double(n)") != null);
+    try std.testing.expect(std.mem.find(u8, comp.scripts[0].code, "function __py_truth(") != null);
+    try std.testing.expect(std.mem.find(u8, comp.scripts[1].code, "function double(n)") != null);
 }

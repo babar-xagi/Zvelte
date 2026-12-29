@@ -1,3 +1,4 @@
+const deps = @import("dependencies.zig");
 const std = @import("std");
 const Io = std.Io;
 const ast = @import("../source/ast.zig");
@@ -43,6 +44,7 @@ pub const JsCodegen = struct {
     maps: bool = true,
     hydrate: bool = false,
     keyed: bool = false,
+    omit_lifecycle: bool = false,
     extra_wasm_bridge: []const u8 = "",
     src_idx: usize = 0,
     line_mappings: std.ArrayList(components.LineMapping) = .empty,
@@ -879,18 +881,14 @@ pub const JsCodegen = struct {
             }
         }
 
-        try self.pushJs(&sb, "  };\n\n  function __recompute_derived() {\n", null);
-        for (self.component.derived) |der| {
-            const formatted = try self.formatExpr(der.expression);
-            try self.pushFmt(&sb, der.line, "    state.{s} = {s};\n", .{ der.name, formatted });
-        }
-
+        try self.derived(&sb);
         try self.pushJs(&sb,
             \\  }
             \\  __recompute_derived();
             \\
         , null);
         try self.pushJs(&sb, @embedFile("runtime/reactivity.js"), null);
+        if (self.component_map.count() > 0) try self.pushJs(&sb, @embedFile("runtime/child.js"), null);
         if (self.hydrate) {
             try self.pushJs(&sb, @embedFile("runtime/hydrate.js"), null);
         } else {
@@ -957,6 +955,9 @@ pub const JsCodegen = struct {
             \\    }
             \\    return null;
             \\  }
+            \\
+        , null);
+        if (!self.omit_lifecycle) try self.pushJs(&sb,
             \\  let __root_mounted = false;
             \\  const __post_mount_queue = [];
             \\  function __schedule_mount(fn) {
@@ -1097,7 +1098,7 @@ pub const JsCodegen = struct {
 
         for (self.component.scripts) |sc| {
             if (sc.lang == .js and sc.context == .client) {
-                const compiled_client = try self.compileClientScript(sc.code);
+                const compiled_client = if (sc.compiled_python) sc.code else try self.compileClientScript(sc.code);
                 if (compiled_client.len > 0) {
                     try self.pushJs(&sb, "\n  // User Client Script\n", sc.line);
                     var cl_it = std.mem.splitScalar(u8, compiled_client, '\n');
@@ -1122,12 +1123,10 @@ pub const JsCodegen = struct {
         , null);
         try self.pushJs(&sb, if (self.hydrate) "    __start(root);\n" else "    if(root.firstChild) root.replaceChildren();\n", null);
 
-        for (self.component.root_nodes) |node| {
-            const nvar = try self.emitNode(&sb, &node, "root");
-            try self.pushFmt(&sb, node.line, "    __put(root,{s});\n", .{nvar});
-        }
+        try self.emitChildren(&sb, self.component.root_nodes, "root");
         if (self.hydrate) try self.pushJs(&sb, "    __finish(root);\n", null);
-        try self.pushJs(&sb, "    __flush_post_mounts();\n    update();\n  });\n})();\n", null);
+        if (!self.omit_lifecycle) try self.pushJs(&sb, "    __flush_post_mounts();\n", null);
+        try self.pushJs(&sb, "    update();\n  });\n})();\n", null);
         return sb;
     }
 
@@ -1177,19 +1176,103 @@ pub const JsCodegen = struct {
         for (nodes) |n| if (n.node_type == .each_block or hasEach(n.children) or hasEach(n.consequent) or hasEach(n.alternate)) return true;
         return false;
     }
-    fn textDependency(expr: []const u8) ?[]const u8 {
-        if (!std.mem.startsWith(u8, expr, "state.")) return null;
-        var i: usize = 6;
-        while (i < expr.len and isIdentCont(expr[i])) i += 1;
-        if (i == 6) return null;
-        const tail = trimAscii(expr[i..]);
-        if (tail.len > 0) {
-            if (std.mem.findScalar(u8, "+-*/%", tail[0]) == null) return null;
-            const number = trimAscii(tail[1..]);
-            if (number.len == 0) return null;
-            for (number) |c| if (!std.ascii.isDigit(c) and c != '.') return null;
+    fn python(self: *const JsCodegen) bool {
+        for (self.component.scripts) |sc| if (sc.compiled_python) return true;
+        return false;
+    }
+    fn dependency(self: *const JsCodegen, formatted: []const u8) ![]const u8 {
+        return deps.argument(self.alloc, formatted, self.python(), false);
+    }
+    fn derived(self: *JsCodegen, sb: *std.ArrayList(u8)) !void {
+        try self.pushJs(sb, "  };\n", null);
+        var statements: std.ArrayList(u8) = .empty;
+        for (self.component.derived, 0..) |der, i| {
+            const e = try self.formatExpr(der.expression);
+            const guard = if (self.python()) try deps.argument(self.alloc, e, true, true) else "";
+            if (guard.len != 0) {
+                try self.pushFmt(sb, der.line, "    const __dirty{d}={s};\n", .{ i, guard });
+                try statements.print(self.alloc, "    if(__dirty{d}()) ", .{i});
+            }
+            try statements.print(self.alloc, "state.{s}={s};\n", .{ der.name, e });
         }
-        return expr[6..i];
+        try self.pushJs(sb, "  function __recompute_derived() {\n", null);
+        try self.pushJs(sb, statements.items, null);
+    }
+    fn leaf(self: *const JsCodegen, el: ast.Node) bool {
+        return el.node_type == .element and el.tag.len > 0 and std.ascii.isLower(el.tag[0]) and std.mem.findScalar(u8, el.tag, '-') == null and !self.component_map.contains(el.tag) and el.attributes.len + el.events.len + el.bindings.len + el.actions.len + el.transitions.len == 0 and el.children.len == 1 and el.children[0].node_type == .dynamic_text;
+    }
+    // Keep individual DOM nodes. Only the allocation and update loops are shared.
+    fn series(self: *JsCodegen, sb: *std.ArrayList(u8), nodes: []const ast.Node, parent: []const u8) error{OutOfMemory}!usize {
+        if (self.maps or nodes.len < 4 or !self.leaf(nodes[0])) return 0;
+        const gap = nodes[1];
+        const spaces = gap.node_type == .text;
+        if (spaces and (gap.hot_text_id != null or trimAscii(gap.content).len > 0)) return 0;
+        const first = deps.arithmetic(try self.formatExpr(nodes[0].children[0].content), self.python()) orelse return 0;
+        var constants: std.ArrayList(u32) = .empty;
+        var i: usize = 0;
+        var end: usize = 0;
+        while (i < nodes.len) : (i += if (spaces) @as(usize, 2) else 1) {
+            const n = nodes[i];
+            if (spaces and i > 0 and (nodes[i - 1].node_type != .text or nodes[i - 1].hot_text_id != null or !std.mem.eql(u8, nodes[i - 1].content, gap.content))) break;
+            if (!self.leaf(n) or !std.mem.eql(u8, n.tag, nodes[0].tag)) break;
+            const op = deps.arithmetic(try self.formatExpr(n.children[0].content), self.python()) orelse break;
+            if (!std.mem.eql(u8, op.key, first.key) or !std.mem.eql(u8, op.op, first.op)) break;
+            try constants.append(self.alloc, op.value);
+            end = i + 1;
+        }
+        const vs = constants.items;
+        if (vs.len < 4) return 0;
+        const stride = @as(i64, vs[1]) - vs[0];
+        const uniform = for (vs[1..], vs[0 .. vs.len - 1]) |v, u| {
+            if (@as(i64, v) - u != stride) break false;
+        } else true;
+        const values = if (vs.len >= 24 and uniform) try std.fmt.allocPrint(self.alloc, "Array.from({{length:{d}}},(_,i)=>{d}+i*({d}))", .{ vs.len, vs[0], stride }) else try std.json.Stringify.valueAlloc(self.alloc, vs, .{});
+        const sep = if (spaces) try std.json.Stringify.valueAlloc(self.alloc, gap.content, .{}) else "null";
+        try self.pushFmt(sb, null, "    __series({s},\"{s}\",\"{s}\",{s},state,subscribe,\"{s}\",{s},{s});\n", .{ parent, nodes[0].tag, self.scope_attr orelse "", sep, first.key, first.op, values });
+        return end;
+    }
+    fn emitChildren(self: *JsCodegen, sb: *std.ArrayList(u8), nodes: []const ast.Node, parent: []const u8) error{OutOfMemory}!void {
+        var i: usize = 0;
+        while (i < nodes.len) {
+            const used = try self.series(sb, nodes[i..], parent);
+            if (used > 0) {
+                i += used;
+                continue;
+            }
+            const n = nodes[i];
+            i += 1;
+            if (!self.maps and self.leaf(n)) {
+                const v = try self.formatExpr(n.children[0].content);
+                try self.pushFmt(sb, n.line, "    __leaf({s},\"{s}\",\"{s}\",subscribe,()=>({s}){s});\n", .{ parent, n.tag, self.scope_attr orelse "", v, try self.dependency(v) });
+            } else {
+                const el = try self.emitNode(sb, &n, parent);
+                try self.pushFmt(sb, n.line, "    __put({s},{s});\n", .{ parent, el });
+            }
+        }
+    }
+    fn display(self: *JsCodegen, nodes: []const ast.Node) error{OutOfMemory}!bool {
+        for (nodes) |n| switch (n.node_type) {
+            .text => {},
+            .dynamic_text => if ((try self.dependency(try self.formatExpr(n.content))).len == 0) return false,
+            .element => {
+                if (n.tag.len == 0 or !std.ascii.isLower(n.tag[0]) or n.events.len + n.actions.len + n.bindings.len + n.transitions.len != 0) return false;
+                for (n.attributes) |attr| if (std.mem.startsWith(u8, attr.value, "{")) return false;
+                if (!try self.display(n.children)) return false;
+            },
+            else => return false,
+        };
+        return true;
+    }
+    fn view(self: *JsCodegen, sb: *std.ArrayList(u8), id: usize) !bool {
+        const comp = self.component;
+        if (self.maps or comp.props.len != 1 or comp.imports.len + comp.states.len + comp.derived.len + comp.effects.len != 0) return false;
+        for (comp.scripts) |sc| if (!sc.compiled_python or trimAscii(sc.code).len != 0) return false;
+        if (!try self.display(comp.root_nodes)) return false;
+        const prop = comp.props[0];
+        try self.pushFmt(sb, null, "  function __comp_{d}(p,s,b,r) {{return __view(r,p,b,\"{s}\",{s},(__comp_root,state,subscribe,__on_scope_cleanup)=>{{\n", .{ id, prop.name, prop.default_value orelse "undefined" });
+        try self.emitChildren(sb, comp.root_nodes, "__comp_root");
+        try self.pushJs(sb, "  });}\n", null);
+        return true;
     }
     fn rowLocal(self: *JsCodegen, nodes: []const ast.Node, item: []const u8, index: ?[]const u8) bool {
         for (nodes) |n| switch (n.node_type) {
@@ -1255,7 +1338,7 @@ pub const JsCodegen = struct {
                         const formatted = try self.formatExpr(norm_expr);
                         const emitted_val = if (is_url) try std.fmt.allocPrint(self.alloc, "__safeUrl({s})", .{formatted}) else formatted;
                         try self.pushFmt(sb, node.line, "    __attr({s},\"{s}\", {s});\n", .{ el_var, attr_name_esc, emitted_val });
-                        try self.pushFmt(sb, node.line, "    subscribe(() => {{ __attr({s},\"{s}\", {s}); }});\n", .{ el_var, attr_name_esc, emitted_val });
+                        try self.pushFmt(sb, node.line, "    subscribe(() => {{ __attr({s},\"{s}\", {s}); }}{s});\n", .{ el_var, attr_name_esc, emitted_val, try self.dependency(formatted) });
                     } else {
                         const raw_val = if (expand_attr and attr.value.len > 0)
                             try uno.expandVariantGroups(self.alloc, attr.value)
@@ -1344,10 +1427,7 @@ pub const JsCodegen = struct {
                     );
                 }
 
-                for (node.children) |child| {
-                    const child_var = try self.emitNode(sb, &child, el_var);
-                    try self.pushFmt(sb, child.line, "    __put({s},{s});\n", .{ el_var, child_var });
-                }
+                try self.emitChildren(sb, node.children, el_var);
 
                 for (node.actions) |act| {
                     const act_var = try self.nextVar("__act");
@@ -1383,6 +1463,10 @@ pub const JsCodegen = struct {
             },
             .text => {
                 const txt_var = try self.nextVar("txt");
+                if (node.hot_text_id) |id| {
+                    try self.pushFmt(sb, node.line, "    const {s}=window.__zvelteText({d},__on_scope_cleanup);\n", .{ txt_var, id });
+                    return txt_var;
+                }
                 try self.pushJs(sb, try std.fmt.allocPrint(self.alloc, "    const {s} = __text({s},\"{s}\");\n", .{
                     txt_var, parent, try escapeJsString(self.alloc, node.content),
                 }), node.line);
@@ -1391,13 +1475,7 @@ pub const JsCodegen = struct {
             .dynamic_text => {
                 const dyn_var = try self.nextVar("txt_dyn");
                 const formatted = try self.formatExpr(node.content);
-                try self.pushFmt(sb, node.line, "    const {s}=__text({s},null);\n", .{ dyn_var, parent });
-                try self.pushFmt(sb, node.line, "    __setNodeText({s}, {s});\n", .{ dyn_var, formatted });
-                if (textDependency(formatted)) |dep| {
-                    try self.pushFmt(sb, node.line, "    subscribe(() => __setNodeText({s}, {s}), \"{s}\");\n", .{ dyn_var, formatted, dep });
-                } else {
-                    try self.pushFmt(sb, node.line, "    subscribe(() => {{ __setNodeText({s}, {s}); }});\n", .{ dyn_var, formatted });
-                }
+                try self.pushFmt(sb, node.line, "    const {s}=__bound({s},subscribe,()=>({s}){s});\n", .{ dyn_var, parent, formatted, try self.dependency(formatted) });
                 return dyn_var;
             },
             .if_block => {
@@ -1640,6 +1718,17 @@ pub const JsCodegen = struct {
         parent: []const u8,
     ) error{OutOfMemory}![]const u8 {
         const inst_var = try self.nextVar("comp");
+        if (!self.maps and node.children.len == 0 and node.bindings.len == 0 and node.attributes.len == 1) {
+            const attr = node.attributes[0];
+            const v = attr.value;
+            if (v.len >= 2 and v[0] == '{' and v[v.len - 1] == '}' and !std.mem.eql(u8, attr.name, "slot")) {
+                const prop = try escapeJsString(self.alloc, attr.name);
+                const arg = try self.formatExpr(v[1 .. v.len - 1]);
+                try self.pushFmt(sb, node.line, "    const {s}=__comp_{d}({{\"{s}\":{s}}},{{}},{{}},{s});\n", .{ inst_var, comp_id, prop, arg, parent });
+                try self.pushFmt(sb, node.line, "    __on_scope_cleanup({s}.destroy);\n    subscribe(()=>{s}.setProp(\"{s}\",{s}){s});\n", .{ inst_var, inst_var, prop, arg, try self.dependency(arg) });
+                return std.fmt.allocPrint(self.alloc, "{s}.el", .{inst_var});
+            }
+        }
         const props_var = try self.nextVar("props");
         const slots_var = try self.nextVar("slots");
         const binds_var = try self.nextVar("binds");
@@ -1742,10 +1831,10 @@ pub const JsCodegen = struct {
         try self.pushFmt(sb, node.line, "    __on_scope_cleanup(function() {{ if ({s} && {s}.destroy) {s}.destroy(); }});\n", .{ inst_var, inst_var, inst_var });
 
         for (reactive_props.items) |rp| {
-            try self.pushFmt(sb, node.line, "    subscribe(function() {{ {s}.setProp(\"{s}\", {s}); }});\n", .{ inst_var, rp.name, rp.expr });
+            try self.pushFmt(sb, node.line, "    subscribe(function() {{ {s}.setProp(\"{s}\", {s}); }}{s});\n", .{ inst_var, rp.name, rp.expr, try self.dependency(rp.expr) });
         }
         for (bound_props.items) |bp| {
-            try self.pushFmt(sb, node.line, "    subscribe(function() {{ {s}.setProp(\"{s}\", {s}); }});\n", .{ inst_var, bp.name, bp.expr });
+            try self.pushFmt(sb, node.line, "    subscribe(function() {{ {s}.setProp(\"{s}\", {s}); }}{s});\n", .{ inst_var, bp.name, bp.expr, try self.dependency(bp.expr) });
         }
         return try std.fmt.allocPrint(self.alloc, "{s}.el", .{inst_var});
     }
@@ -1762,37 +1851,8 @@ pub const JsCodegen = struct {
         self.line_mappings.clearRetainingCapacity();
         var sb: std.ArrayList(u8) = .empty;
 
-        const head = try std.fmt.allocPrint(self.alloc,
-            \\  function __comp_{d}(__init_props, __slots, __bindings,__parent) {{
-            \\    __init_props = __init_props || {{}};
-            \\    __bindings = __bindings || {{}};
-            \\    const __comp_root = __el(__parent,"span");
-            \\    __comp_root.style.display = "contents";
-            \\    const __mount_callbacks = [];
-            \\    const __destroy_callbacks = [];
-            \\    function onMount(fn) {{ __mount_callbacks.push(fn); }}
-            \\    function onDestroy(fn) {{ __destroy_callbacks.push(fn); }}
-            \\    let __syncing_props = false;
-            \\    function $effect(fn) {{
-            \\      let __c = null;
-            \\      let __init_done = false;
-            \\      const __run = function() {{
-            \\        __init_done = true;
-            \\        if (typeof __c === "function") {{ try {{ __c(); }} catch (_) {{}} }}
-            \\        __c = fn();
-            \\      }};
-            \\      __on_scope_cleanup(function() {{
-            \\        if (typeof __c === "function") {{ try {{ __c(); }} catch (_) {{}} }}
-            \\        __c = null;
-            \\      }});
-            \\      subscribe(__run);
-            \\      if (__root_mounted) __schedule_mount(function() {{ if (!__init_done) __run(); }});
-            \\    }}
-            \\    const state = {{
-            \\
-        , .{comp_id});
-        try self.pushJs(&sb, head, null);
-
+        if (try self.view(&sb, comp_id)) return .{ .js = sb.items, .mappings = self.line_mappings.items };
+        try self.pushFmt(&sb, null, "  function __comp_{d}(__init_props,__slots,__bindings,__parent) {{\n    const state = {{\n", .{comp_id});
         for (self.component.states) |st| {
             try self.pushFmt(&sb, st.line, "      {s}: {s},\n", .{ st.name, st.initial_value });
         }
@@ -1811,33 +1871,18 @@ pub const JsCodegen = struct {
             }
         }
 
-        try self.pushJs(&sb, "    };\n\n    function __recompute_derived() {\n", null);
-        for (self.component.derived) |der| {
-            const formatted = try self.formatExpr(der.expression);
-            try self.pushFmt(&sb, der.line, "      state.{s} = {s};\n", .{ der.name, formatted });
-        }
-
+        try self.derived(&sb);
         try self.pushJs(&sb,
             \\    }
             \\    __recompute_derived();
-            \\
-            \\    const __rt=__runtime(state,__recompute_derived,function(){
-            \\        if (!__syncing_props) {
-            \\          for (const __bk of Object.keys(__bindings)) {
-            \\            if (Object.prototype.hasOwnProperty.call(state, __bk)) {
-            \\              __bindings[__bk].set(state[__bk]);
-            \\            }
-            \\          }
-            \\        }
-            \\    });
-            \\    const { subscribe, cleanup: __on_scope_cleanup, update }=__rt;
-            \\
+            \\    const __rt=__child(__parent,state,__recompute_derived,__bindings);
+            \\    const {el:__comp_root,subscribe,cleanup:__on_scope_cleanup,update,onMount,onDestroy,$effect}=__rt;
             \\
         , null);
 
         for (self.component.scripts) |sc| {
             if (sc.lang == .js and sc.context == .client) {
-                const compiled_client = try self.compileClientScript(sc.code);
+                const compiled_client = if (sc.compiled_python) sc.code else try self.compileClientScript(sc.code);
                 if (compiled_client.len > 0) {
                     try self.pushJs(&sb, "    // Component Client Script\n", sc.line);
                     var it = std.mem.splitScalar(u8, compiled_client, '\n');
@@ -1854,47 +1899,8 @@ pub const JsCodegen = struct {
             try self.pushFmt(&sb, eff.line, "    $effect(function() {{\n{s}\n    }});\n", .{formatted});
         }
 
-        for (self.component.root_nodes) |node| {
-            const nv = try self.emitNode(sb_ptr(&sb), &node, "__comp_root");
-            try self.pushFmt(&sb, node.line, "    __put(__comp_root,{s});\n", .{nv});
-        }
-
-        try self.pushJs(&sb,
-            \\    __schedule_mount(function() {
-            \\      let __ran = false;
-            \\      while (__mount_callbacks.length > 0) {
-            \\        __ran = true;
-            \\        const mf = __mount_callbacks.shift();
-            \\        const cleanup = mf();
-            \\        if (typeof cleanup === "function") __destroy_callbacks.push(cleanup);
-            \\      }
-            \\      if (__ran) update();
-            \\    });
-            \\    return {
-            \\      el: __comp_root,
-            \\      setProp: function(k, v) {
-            \\        if (Object.is(state[k],v) && (v===null || typeof v!=="object")) return;
-            \\        __syncing_props = true;
-            \\        try {
-            \\          state[k] = v;
-            \\          update();
-            \\        } finally {
-            \\          __syncing_props = false;
-            \\        }
-            \\      },
-            \\      destroy: function() {
-            \\        while (__destroy_callbacks.length > 0) {
-            \\          const df = __destroy_callbacks.pop();
-            \\          try { df(); } catch (_) {}
-            \\        }
-            \\        __clear_scope(__rt.root);
-            \\      }
-            \\    };
-            \\  }
-            \\
-            \\
-        , null);
-
+        try self.emitChildren(&sb, self.component.root_nodes, "__comp_root");
+        try self.pushJs(&sb, "    __rt.mount(); return __rt;\n  }\n", null);
         return .{ .js = sb.items, .mappings = self.line_mappings.items };
     }
 
@@ -1948,6 +1954,13 @@ pub const JsCodegen = struct {
         root_gen.extra_rpc_rust = all_rs.items;
         root_gen.extra_wasm_bridge = wasm_bridge_js;
         root_gen.routing = routing;
+        root_gen.omit_lifecycle = minify and graph.components.len == 1 and root_loaded.component.effects.len == 0;
+        for ([_][]const u8{ "onMount", "onDestroy", "$effect" }) |hook| {
+            if (std.mem.find(u8, root_loaded.source_text, hook) != null) root_gen.omit_lifecycle = false;
+            for (root_loaded.component.scripts) |sc| if (std.mem.find(u8, sc.code, hook) != null) {
+                root_gen.omit_lifecycle = false;
+            };
+        }
         root_gen.maps = emit_source_map;
         root_gen.hydrate = ssr != null;
         for (graph.components[1..]) |child| if (hasEach(child.component.root_nodes)) {

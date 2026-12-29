@@ -1,16 +1,18 @@
 # 🐍 Python in the browser UI
 
-This feature ships in the Zvelte 0.7.0 wheel and Rust CLI. The published 0.6.0 wheel and separate Zig compiler support the earlier alert example only.
+This feature ships in the Zvelte 0.7.0 wheel and Rust CLI. The [Zig source build](../zigsrc/README.md) also supports this subset. The historical 0.6.0 wheel supports simple alerts.
 
 From the repository root, run the Python [task list](../examples/python-frontend/app.zvelte) with the Rust CLI.
 
 ```bash
 cargo run --locked -- dev examples/python-frontend
+# Or with the Zig release binary
+./zigsrc/zig-out/bin/zvelte dev examples/python-frontend
 ```
 
 ## A counter without a server worker
 
-Put this in `app.zvelte`. The compiler parses Python with RustPython and generates browser JavaScript. No Python interpreter, package loader or RPC call is needed for this component.
+Put this in `app.zvelte`. Rust uses RustPython for syntax. Zig parses common expressions and simple handlers directly. It uses the CPython AST API on the build host for more complex syntax. Both emit browser JavaScript. The counter runs without a Python worker or RPC call.
 
 ```html
 <script lang="py">
@@ -35,7 +37,7 @@ A bare handler with a required first parameter receives the browser event. Use `
 
 ## Where scripts run
 
-| Script | Rust source build |
+| Script | Rust and Zig source builds |
 | --- | --- |
 | `<script lang="py">` | Browser in components with markup, except for server imports described below |
 | `<script lang="py" context="client">` | Browser, with compilation errors for unsupported Python |
@@ -102,7 +104,7 @@ This is a Python frontend language subset. It does not run arbitrary CPython mod
 
 **PyPI 0.7.0** · Run the counter above with `zvelte dev`. Increment it twice, then change `Clicked` to `Pressed`. In a browser with EventSource the number stays at two. Editing a rule in an existing style block can preserve it too. Script edits reload the page.
 
-**Rust source after 0.7.0** · From the repository root, run `cargo run --locked -- dev /path/to/your/app`. Click twice, change `count += 1` to `count += 3` and save. The next click should take the counter from 2 to 5. This is hot module replacement (HMR). Existing nodes, focus and component state survive compatible function body edits. An unchanged Python backend can keep its running worker.
+**Current Rust and Zig source** · From the repository root, run `cargo run --locked -- dev /path/to/your/app`. Click twice, change `count += 1` to `count += 3` and save. The next click should take the counter from 2 to 5. This is hot module replacement (HMR). Existing nodes, focus and component state survive compatible function body edits. An unchanged Python backend can keep its running worker.
 
 Use one compiled Python client script per component. Keep function signatures, state declarations, the template and generated helpers stable. A server edit, lifecycle hook, routing, SSR, prerendering or a change to the component structure can require a full reload. Save form data before making those edits.
 
@@ -110,11 +112,11 @@ The cache belongs to the running dev server. It checks each imported file agains
 
 ## Verification and optimizations
 
-The Rust compiler resolves function bindings once. The DOM event dispatcher flushes synchronous changes once per event. An ordinary counter emits direct state assignments and no Python runtime helpers. Counted loops over `range(n)` avoid creating a list. Counting a filtered list of original elements avoids allocating an intermediate result. Keyed lists reuse DOM nodes when their order changes.
+Both compilers resolve function bindings once. The DOM event dispatcher flushes synchronous changes once per event. An ordinary counter emits direct state assignments and no Python runtime helpers. Counted loops over `range(n)` avoid creating a list. Counting a filtered list of original elements avoids allocating an intermediate result. Keyed lists reuse DOM nodes when their order changes.
 
 For a binding like `{count + 1}`, the runtime checks `count` once per scope, even when many siblings use it. For `{count + offset}`, it checks both inputs and runs the binding once if either changed.
 
-The newer Rust source can also track `user.info.points`, `rows[0]["score"]`, simple conditional expressions and scalar inputs to `derived(user.info.points * factor)`. Changing a different field can skip the calculation. In-place changes to a watched leaf still update the page. The runtime checks those inputs during updates. Unknown calls, dynamic indexes and mutable objects can require more work.
+Both source builds can also track `user.info.points`, `rows[0]["score"]`, simple conditional expressions and scalar inputs to `derived(user.info.points * factor)`. Changing a different field can skip the calculation. In-place changes to a watched leaf still update the page. The runtime checks those inputs during updates. Unknown calls, dynamic indexes and mutable objects can require more work.
 
 With source maps off, the compiler can generate a single loop for four or more adjacent elements such as `<i>{count + 1}</i>`, `<i>{count + 2}</i>` and so on. Each element keeps its own DOM node. Attributes, events or a different expression can prevent grouping.
 
