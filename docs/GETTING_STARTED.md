@@ -11,7 +11,7 @@ From an empty folder with Python 3.10+ and uv installed, run the following comma
 ```bash
 uv venv
 source .venv/bin/activate
-uv pip install zvelte==0.7.0
+uv pip install zvelte==0.8.0
 zvelte new my-app
 cd my-app
 zvelte dev
@@ -44,7 +44,7 @@ export PATH="$PWD/target/release:$PATH"
 zvelte --version
 ```
 
-Expect `zvelte version 0.7.0` from the Rust CLI. See the [release notes](../CHANGELOG.md). To install a persistent copy, run `cargo install --locked --path .` from the repository root and ensure Cargo's bin directory is on your PATH.
+Expect `zvelte version 0.8.0` from the Rust CLI. See the [release notes](../CHANGELOG.md). To install a persistent copy, run `cargo install --locked --path .` from the repository root and ensure Cargo's bin directory is on your PATH.
 
 **Zig option on Linux or WSL2** · With [the Zig prerequisites](../zigsrc/README.md) installed, use the commands below from the checkout root in place of the Cargo build and PATH commands. The remaining app commands use whichever binary is first on your PATH.
 
@@ -75,11 +75,11 @@ Open [http://127.0.0.1:3000/](http://127.0.0.1:3000/) or the address the CLI pri
 | `app.toml` | Project entry, Python executable, host, port and output options |
 | `app.zvelte` | Server functions, initial values, markup, event handlers and styles |
 
-Keep the server running while editing. Zvelte 0.7.0 patches static text and compatible CSS in client-only apps. Try incrementing a counter and editing its heading. Scripts, structural edits and apps with a Python worker still trigger full reloads, which can reset unsaved form data. The Rust source after 0.7.0 also supports [compatible Python function edits](PYTHON_FRONTEND.md#editing-a-running-app).
+Keep the server running while editing. Zvelte 0.8.0 patches static text and compatible CSS in client-only apps. Try incrementing a counter and editing its heading. Structural edits and changes to server code can still trigger a full reload, which can reset unsaved form data. The dev server also supports [compatible Python function edits](PYTHON_FRONTEND.md#editing-a-running-app).
 
 ## 🐍 4. Call Python from a button
 
-With Zvelte 0.7.0, try [the Python-only counter and async API example](PYTHON_FRONTEND.md). The walkthrough below also works with the published 0.6.0 wheel and Zig.
+With Zvelte 0.8.0, try [the Python-only counter and async API example](PYTHON_FRONTEND.md). The walkthrough below also works with the published 0.6.0 wheel and Zig.
 
 In the new tutorial app, replace `app.zvelte` with this small example.
 
@@ -168,7 +168,7 @@ Visit [http://127.0.0.1:8080/](http://127.0.0.1:8080/) and click the counter. St
 | `failed to read app.toml` | Run inside an app directory or supply a directory such as `zvelte check examples/03-python-api` from the repository root. |
 | Worker fails to start | Run `python3 --version`. Check `[python] executable` and install application dependencies in the same Python environment. |
 | A button cannot reach Python | Use the dev server URL and inspect the terminal and Network tab. Static previews cannot answer `/api/rpc`. |
-| An edit reloads the page | The 0.7.0 wheel reloads on script changes. In newer Rust source, keep the template, state and function signatures stable. Check the terminal for compile errors or a reload message. |
+| An edit reloads the page | For live Python function updates, keep the template, state and function signatures stable. Check the terminal for compile errors or a reload message. |
 | `check` passes but JavaScript fails | Inspect the browser console. The template checker does not cover all embedded JavaScript errors. |
 
 Only run `zvelte clean` after reviewing the configured output and cache paths. It deletes those directories recursively. [Review the cleanup rules](CLI_REFERENCE.md#cleanup) before using custom paths.

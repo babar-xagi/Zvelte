@@ -10,7 +10,7 @@ const components = @import("../compiler/components.zig");
 const codegen = @import("../compiler/codegen.zig");
 const devserver = @import("../devserver/server.zig");
 
-pub const version = "0.4.0";
+pub const version = "0.8.0";
 
 fn writeStdout(io: Io, msg: []const u8) void {
     Io.File.stdout().writeStreamingAll(io, msg) catch {};
@@ -22,7 +22,7 @@ fn writeStderr(io: Io, msg: []const u8) void {
 
 pub fn printHelp(io: Io) void {
     writeStdout(io,
-        \\Zvelte Compiler v0.4.0 (Zig Core)
+        \\Zvelte Compiler v0.8.0 (Zig Core)
         \\A high-performance, multi-language reactive web framework supporting Python server blocks
         \\and Rust native C-ABI / wasm32 modules with fine-grained DOM reactivity.
         \\

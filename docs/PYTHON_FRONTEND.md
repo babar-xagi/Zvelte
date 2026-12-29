@@ -1,6 +1,6 @@
 # 🐍 Python in the browser UI
 
-This feature ships in the Zvelte 0.7.0 wheel and Rust CLI. The [Zig source build](../zigsrc/README.md) also supports this subset. The historical 0.6.0 wheel supports simple alerts.
+This feature ships in the Zvelte 0.8.0 wheel and Rust CLI. The [Zig source build](../zigsrc/README.md) also supports this subset. The historical 0.6.0 wheel supports simple alerts.
 
 From the repository root, run the Python [task list](../examples/python-frontend/app.zvelte) with the Rust CLI.
 
@@ -102,9 +102,9 @@ This is a Python frontend language subset. It does not run arbitrary CPython mod
 
 ## Editing a running app
 
-**PyPI 0.7.0** · Run the counter above with `zvelte dev`. Increment it twice, then change `Clicked` to `Pressed`. In a browser with EventSource the number stays at two. Editing a rule in an existing style block can preserve it too. Script edits reload the page.
+**PyPI 0.8.0** · Run the counter above with `zvelte dev`. Increment it twice, then change `Clicked` to `Pressed`. In a browser with EventSource the number stays at two. Editing a rule in an existing style block can preserve it too.
 
-**Current Rust and Zig source** · From the repository root, run `cargo run --locked -- dev /path/to/your/app`. Click twice, change `count += 1` to `count += 3` and save. The next click should take the counter from 2 to 5. This is hot module replacement (HMR). Existing nodes, focus and component state survive compatible function body edits. An unchanged Python backend can keep its running worker.
+**Python function edits in 0.8.0** · Run `zvelte dev` in your app directory with the installed wheel or either CLI. Click twice, change `count += 1` to `count += 3` and save. The next click should take the counter from 2 to 5. This is hot module replacement (HMR). Existing nodes, focus and component state survive compatible function body edits. An unchanged Python backend can keep its running worker.
 
 Use one compiled Python client script per component. Keep function signatures, state declarations, the template and generated helpers stable. A server edit, lifecycle hook, routing, SSR, prerendering or a change to the component structure can require a full reload. Save form data before making those edits.
 

@@ -1,6 +1,6 @@
 # ⚡ Zvelte in Zig
 
-Build the Zvelte compiler and server in Zig. The CLI compiles `.zvelte` components into HTML, CSS, browser JavaScript and optional WASM, and exposes allowlisted Python functions as RPC endpoints. This port started at commit `26ff07a` and keeps its original 0.4.0 version label. Its production server, compiler and browser runtime are built from this directory. The [Rust implementation](../src) is independent.
+Build the Zvelte compiler and server in Zig. The CLI compiles `.zvelte` components into HTML, CSS, browser JavaScript and optional WASM, and exposes allowlisted Python functions as RPC endpoints. This port started at commit `26ff07a` and now shares the 0.8.0 release version with the Rust CLI. Its production server, compiler and browser runtime are built from this directory. The [Rust implementation](../src) is independent.
 
 [Rust and Zig results](../benchmark/four/RESULTS.md) · [Production example](../examples/11-orders-api/README.md) · [Test coverage](../tests/summary.md)
 

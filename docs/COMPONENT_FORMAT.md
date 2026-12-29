@@ -36,7 +36,7 @@ main {
 
 ## 🐍 1. Script Blocks & Execution Contexts
 
-See the [Python frontend guide](PYTHON_FRONTEND.md) for the Rust and Zig source builds, migration rules and limitations. The PyPI 0.7.0 wheel ships the Rust compiler.
+See the [Python frontend guide](PYTHON_FRONTEND.md) for the Rust and Zig source builds, migration rules and limitations. The PyPI 0.8.0 wheel ships the Rust compiler.
 
 | Script Tag | Language | Execution Context | Description |
 |---|---|---|---|

@@ -35,7 +35,7 @@ If the app needs Python, the server starts the generated worker. Imported compon
 | `POST /api/rpc/stream` | Read generator output as server-sent events |
 | `GET /api/ws` | Upgrade to WebSocket for calls and streamed replies |
 | `GET /__zvelte_reload` | Receive a rebuild notification through EventSource |
-| `GET /__zvelte_handlers.js?v=N` | Load compiled client functions for a development build generation (Rust source after 0.7.0) |
+| `GET /__zvelte_handlers.js?v=N` | Load compiled client functions for a development build generation (0.8.0) |
 | `GET /__zvelte_version` | Read the build version used by the polling fallback |
 
 ## 🏗️ Build output

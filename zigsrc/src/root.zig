@@ -1,6 +1,6 @@
 const std = @import("std");
 
-pub const version = "0.4.0";
+pub const version = args.version;
 
 pub const config_types = @import("config/types.zig");
 pub const toml_parser = @import("config/toml_parser.zig");

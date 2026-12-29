@@ -9,7 +9,7 @@ From an empty project folder in PowerShell, install the CLI in the virtual envir
 ```powershell
 uv venv
 .\.venv\Scripts\Activate.ps1
-uv pip install "zvelte==0.7.0"
+uv pip install "zvelte==0.8.0"
 Get-Command zvelte, python | Select-Object Name, Source
 zvelte --version
 zvelte new my-app
@@ -18,7 +18,7 @@ Set-Location my-app
 
 Both commands should resolve inside `.venv\Scripts`. If `uv tool install` reports an existing executable, use the project install above. `uv tool install` manages a separate user-level tool. It does not install into the activated project environment.
 
-Zvelte 0.7.0 uses `python` for new Windows projects. If you created your app with 0.5.0, edit the existing `[python]` section of `app.toml` so it contains `executable = "python"`. If `Get-Command python3` points to `WindowsApps`, it may launch the Microsoft Store instead of starting the worker.
+Zvelte 0.8.0 uses `python` for new Windows projects. If you created your app with 0.5.0, edit the existing `[python]` section of `app.toml` so it contains `executable = "python"`. If `Get-Command python3` points to `WindowsApps`, it may launch the Microsoft Store instead of starting the worker.
 
 ```powershell
 zvelte check

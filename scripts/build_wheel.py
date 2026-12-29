@@ -20,7 +20,7 @@ import zipfile
 from pathlib import Path
 
 PACKAGE_NAME = "zvelte"
-PACKAGE_VERSION = "0.7.0"
+PACKAGE_VERSION = "0.8.0"
 
 
 def default_platform_tag() -> str:

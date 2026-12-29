@@ -139,6 +139,6 @@ pub extern "C" fn echo(value: *const c_char) -> *const c_char { value }
 </script>
 <p>Native</p>''')
     assert json.loads(run(dist,'python3','worker.py',stdin='{"method":"echo","params":["Héllo"]}\n'))['result']=='Héllo'
-    run(repo,'python3','scripts/build_wheel.py','--binary',exe,'--out-dir',base,'--version','0.4.0')
+    run(repo,'python3','scripts/build_wheel.py','--binary',exe,'--out-dir',base,'--version','0.8.0')
     with zipfile.ZipFile(next(base.glob('*.whl'))) as z: assert z.read('zvelte/bin/zvelte')==exe.read_bytes()
     print('C ABI UTF-8 and wheel binary inclusion passed')

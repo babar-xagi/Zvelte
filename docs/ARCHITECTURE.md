@@ -51,7 +51,7 @@ The Rust dev server keeps a [per-server cache](../src/compiler/incremental.rs). 
 
 Development components can receive static text IDs. The [dev browser client](../src/devserver/hot.js) associates each ID with its live nodes, including repeated child instances. Scope cleanup removes retired nodes. EventSource delivers changed literals and compatible styles. Text is assigned through DOM APIs.
 
-After 0.7.0 the Rust dev server can separate compiled Python functions from the rest of a component. A stable wrapper delegates to the current functions. On an edit the browser loads the versioned handler script, replaces functions for affected instances and refreshes their bindings against the existing state. The server compares the ordered backend scripts before reusing the worker. Incompatible code, configuration changes, SSR, missed versions and missing EventSource can trigger a full reload. Production bundles have no hot-update client.
+In 0.8.0 the Rust dev server can separate compiled Python functions from the rest of a component. A stable wrapper delegates to the current functions. On an edit the browser loads the versioned handler script, replaces functions for affected instances and refreshes their bindings against the existing state. The server compares the ordered backend scripts before reusing the worker. Incompatible code, configuration changes, SSR, missed versions and missing EventSource can trigger a full reload. Production bundles have no hot-update client.
 
 ## 🔐 Publishing boundaries
 

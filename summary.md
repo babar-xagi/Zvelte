@@ -2,7 +2,7 @@
 
 Zvelte is a framework for building reactive web apps with Svelte-style templates and optional Python server functions. Either the default Rust compiler or the standalone Zig compiler turns `.zvelte` components into HTML, inline CSS and JavaScript. The browser updates the DOM directly. Apps can also run Rust code in the browser through WebAssembly or on the server through a native library.
 
-**Release and source** · [PyPI 0.7.0](https://pypi.org/project/zvelte/0.7.0/) compiles Python UI code and supports compatible text and CSS edits. The newer Rust checkout also watches nested scalar fields, groups arithmetic updates and swaps compatible Python function bodies. In the [local comparison](benchmark/REPORT.md) a 300-cell grid needed 4.42 KiB of JavaScript, down from 34.71 KiB. Full-grid timings varied between runs.
+**Release and source** · [PyPI 0.8.0](https://pypi.org/project/zvelte/0.8.0/) compiles Python UI code and supports compatible text and CSS edits. The Rust CLI in the wheel also watches nested scalar fields, groups arithmetic updates and swaps compatible Python function bodies. In the [local comparison](benchmark/REPORT.md) a 300-cell grid needed 4.42 KiB of JavaScript, down from 34.71 KiB. Full-grid timings varied between runs.
 
 This repository contains the **framework and its CLI**. Each directory under [examples](examples/summary.md) is a separate app with its own `app.toml`. Run app commands against one of those directories or a project created with `zvelte new`.
 

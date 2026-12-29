@@ -17,7 +17,7 @@ cargo build --locked --offline --release
 PYTHONPATH=python python3 -m zvelte --version
 ```
 
-The Rust binary and Python launcher should both report `zvelte version 0.7.0`. The suite requires local loopback access even when Cargo runs offline.
+The Rust binary and Python launcher should both report `zvelte version 0.8.0`. The suite requires local loopback access even when Cargo runs offline.
 
 ## ✅ Automated coverage
 

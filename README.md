@@ -6,15 +6,13 @@ Choose the default [Rust implementation](src/summary.md) or the independent [Zig
 
 [🚀 Get started](docs/GETTING_STARTED.md) · [🧩 Examples](examples/summary.md) · [📊 Four-way results](benchmark/four/RESULTS.md) · [🗺️ Progress](ROADMAP.md) · [📜 Changes](CHANGELOG.md)
 
-**Current status** · The Rust CLI and Python package are at `0.7.0`. The separate Zig build reports `0.4.0`. Use `dev` locally and `start` to serve a completed build.
+**Zvelte 0.8.0** · The [PyPI package](https://pypi.org/project/zvelte/0.8.0/) bundles the Rust CLI. The [Zig implementation](zigsrc/README.md) is available separately. Use `dev` locally and `start` to serve a completed build.
 
-**New in 0.7.0** · The Rust compiler builds Python UI handlers into JavaScript, tracks scalar dependencies and reuses unchanged component parses in development. In the [0.7.0 benchmark](benchmark/baseline/v070/summary.csv), saving a heading went from 175.27 ms to 30.33 ms. The 300-cell grid script shrank from 80.91 to 34.71 KiB. Updating all 300 cells still took 164.20 µs versus 147.97 µs in the previous run.
-
-**On main after 0.7.0** · The Rust compiler groups matching arithmetic elements and tracks nested fields and derived values. The dev server can [replace compatible Python functions](docs/PYTHON_FRONTEND.md#editing-a-running-app) while keeping the current state. Build from this checkout to try these changes. The PyPI wheel still reloads on script edits.
+**New in 0.8.0** · Both compilers track nested fields and derived values, group matching arithmetic elements and [replace compatible Python functions](docs/PYTHON_FRONTEND.md#editing-a-running-app) while keeping state. Zig parses common Python UI scripts directly and uses CPython for more complex syntax. See the [measured build times and limits](benchmark/bun/ZIG_BUILDS.md).
 
 ## 🐍 Build a UI in Python
 
-**Zvelte 0.7.0** supports Python event handlers, reactive state, lists, components and async API calls. Try this `app.zvelte` with the PyPI wheel or the Rust CLI. The [Zig source build](zigsrc/README.md) also supports this example.
+**Zvelte 0.8.0** supports Python event handlers, reactive state, lists, components and async API calls. Try this `app.zvelte` with the PyPI wheel or the Rust CLI. The [Zig source build](zigsrc/README.md) also supports this example.
 
 ```html
 <script lang="py">
@@ -59,7 +57,7 @@ Both compilers turn this handler into browser JavaScript. The click works offlin
 The platform wheels bundle the Rust CLI and support Python 3.10+. In a virtual environment with a compatible wheel on PyPI, run
 
 ```bash
-python -m pip install zvelte==0.7.0
+python -m pip install zvelte==0.8.0
 zvelte --version
 zvelte new my-app
 zvelte dev my-app
@@ -106,7 +104,7 @@ zvelte check
 zvelte dev
 ```
 
-Edit `app.zvelte` and save. In 0.7.0, compatible client-only text and CSS edits keep the page and its state. Script or structural changes can reload it. Stop the server with **Ctrl+C** and run `zvelte build` to write `dist/`.
+Edit `app.zvelte` and save. Compatible text, CSS and Python function edits keep the page and its state. Structural changes can reload it. Stop the server with **Ctrl+C** and run `zvelte build` to write `dist/`.
 
 ## 🧭 How it differs
 
